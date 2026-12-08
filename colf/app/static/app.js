@@ -435,7 +435,6 @@ function dlgRettifica() {
 const MODULI = [
   ["mod_festivita", "Festività retribuite automatiche", "Paga ogni festività nazionale e il patrono (1/6 dell'orario settimanale), anche se non cade nel giorno di lavoro."],
   ["mod_inps", "Contributi INPS", "Calcola la trattenuta a carico della lavoratrice e il bollettino trimestrale."],
-  ["mod_cassa_colf", "Cassa Colf", "Aggiunge il contributo di assistenza contrattuale (Cas.Sa.Colf)."],
   ["mod_tredicesima", "Tredicesima", "Matura ogni mese e si paga a dicembre."],
   ["mod_tfr", "TFR", "Accantonamento annuo, rivalutazione, anticipi."],
   ["mod_malattia", "Malattia", "Giorni a carico del datore: 50% i primi 3, poi 100%, con tetto annuo per anzianità."],
@@ -490,7 +489,9 @@ async function vImpostazioni() {
     h += `<div class="row" style="margin-top:10px"><button class="b" onclick="nuovoAnnoInps()">Aggiungi anno (copia l'ultimo)</button></div>
       <p class="small muted">La fascia si sceglie sulla paga oraria × 13/12 (comprende la tredicesima). Aggiorna ogni anno dalla circolare INPS di gennaio/febbraio.</p></div>`;
   }
-  if (s.mod_cassa_colf) h += `<div class="card"><h3>Cassa Colf</h3><div class="form"><label class="f">Totale €/h<input type="number" step="0.01" value="${s.cassa_colf.totale}" onchange="S.set.cassa_colf.totale=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label><label class="f">di cui lavoratrice €/h<input type="number" step="0.01" value="${s.cassa_colf.lavoratore}" onchange="S.set.cassa_colf.lavoratore=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label></div></div>`;
+  h += `<div class="card"><h3>Cassa Colf</h3>${sw(["mod_cassa_colf", "Versiamo la Cassa Colf", "Contributo di assistenza contrattuale (codice F2), pagato insieme all'INPS sullo stesso avviso pagoPA. Se spento non si conta nei contributi e non si trattiene in busta."])}`;
+  if (s.mod_cassa_colf) h += `<div class="form" style="margin-top:10px"><label class="f">Totale €/h<input type="number" step="0.01" value="${s.cassa_colf.totale}" onchange="S.set.cassa_colf.totale=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label><label class="f">di cui lavoratrice €/h<input type="number" step="0.01" value="${s.cassa_colf.lavoratore}" onchange="S.set.cassa_colf.lavoratore=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label></div>`;
+  h += `</div>`;
   if (s.mod_tfr) {
     const y0 = 2025, y1 = new Date(S.meta.oggi).getFullYear();
     h += `<div class="card"><h3>Inflazione ISTAT per la rivalutazione del TFR (%)</h3><div class="row">`;

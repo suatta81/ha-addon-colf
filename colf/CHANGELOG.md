@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+- Impostazioni: l'interruttore della **Cassa Colf** è ora nel suo riquadro ("Versiamo la Cassa Colf");
+  le tariffe compaiono solo se è attivo.
+
 ## 1.6.1
 - Contributi (Panoramica e Anno): colonne separate **INPS** (l'importo dell'avviso pagoPA) e **Cassa Colf** (codice F2).
   "Segna versato" propone l'importo INPS; il versato copre prima l'INPS, poi la Cassa Colf.
