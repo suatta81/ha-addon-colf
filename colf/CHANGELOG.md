@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Il pannello Colf è visibile anche agli utenti di Home Assistant non amministratori (`panel_admin: false`).
+
 ## 1.1.0
 - **Pagamento per singola voce**: nel cedolino ogni voce ha una casella; "Paga voci selezionate" registra il pagamento
   delle sole voci scelte (anche con importo diverso). Ogni voce mostra lo stato: pagata, parziale, da pagare.

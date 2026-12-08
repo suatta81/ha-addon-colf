@@ -60,6 +60,12 @@ e non si possono rinominare dall'interfaccia; tornano dopo il riavvio dell'add-o
 Se "Servizio notifiche" è vuoto arrivano come notifica persistente in Home Assistant; altrimenti indica ad esempio
 `notify.mobile_app_iphone`. Ogni promemoria viene inviato una sola volta.
 
+## Utenti
+
+Il pannello **Colf** è visibile a tutti gli utenti di Home Assistant, anche non amministratori, che possono
+usarlo per intero (inserire ore, pagamenti, impostazioni). Ogni utente può nasconderlo dalla propria barra laterale
+(Profilo → Modifica barra laterale), ma questo non è un controllo di accesso.
+
 ## Dati e backup
 
 I dati sono in `/data/colf.db` e sono inclusi nei backup di Home Assistant. Da Impostazioni puoi scaricare un backup
