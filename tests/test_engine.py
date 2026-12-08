@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "colf", "app"))
 
 import pytest  # noqa: E402
 
-from engine import Calcolo  # noqa: E402
+from engine import Calcolo, precompila  # noqa: E402
 from festivita import festivita_anno, pasqua  # noqa: E402
 from store import Store  # noqa: E402
 
@@ -192,3 +192,38 @@ def test_eccedenza_salda_mesi_vecchi(store):
     assert c2.cedolino(2025, 4)["da_pagare"] > 0
     assert c2.cedolino(2025, 3)["credito"] > 0          # l'eccedenza resta come credito di marzo
     assert c2.saldo()["totale"] == pytest.approx(c.saldo()["totale"], abs=0.01)
+
+
+def test_precompila_calendario(store):
+    # dicembre 2026 non ha voci: si precompilano tutti i giovedì (il 24 non è festivo)
+    n = precompila(store, store.lid, date(2026, 12, 8))
+    giov = [g for g in ("2026-12-03", "2026-12-10", "2026-12-17", "2026-12-24", "2026-12-31")]
+    assert n == len(giov)
+    c = calc(store)
+    assert all(c.voci[date.fromisoformat(g)] == {"lavoro": 5} for g in giov)
+    # un giorno svuotato resta vuoto
+    store.set_voci_giorno(store.lid, "2026-12-10", {})
+    assert precompila(store, store.lid, date(2026, 12, 20)) == 0
+    assert not calc(store).voci.get(date(2026, 12, 10))
+    # il mese dopo si compila da solo
+    assert precompila(store, store.lid, date(2027, 1, 5)) == 4   # 7, 14, 21, 28 gennaio 2027
+    # spento: non tocca nulla
+    store.save_settings({"precompila_calendario": False})
+    assert precompila(store, store.lid, date(2027, 3, 1)) == 0
+
+
+def test_precompila_salta_festivita(store):
+    # 25/12/2025 è giovedì: senza voci non viene segnato come lavorato (la festività è pagata comunque)
+    store.set_voci_giorno(store.lid, "2025-12-25", {})
+    store.set_precompilato(store.lid, "2025-11-30")
+    precompila(store, store.lid, date(2025, 12, 10))
+    assert not calc(store).voci.get(date(2025, 12, 25))
+
+
+def test_precompila_settimana_spostata(store):
+    # se nella settimana ha lavorato di lunedì (vecchio orario o giorno spostato) il giovedì non si raddoppia
+    store.set_voci_giorno(store.lid, "2026-12-07", {"lavoro": 5})
+    precompila(store, store.lid, date(2026, 12, 8))
+    c = calc(store)
+    assert not c.voci.get(date(2026, 12, 10))
+    assert c.voci[date(2026, 12, 3)] == {"lavoro": 5}

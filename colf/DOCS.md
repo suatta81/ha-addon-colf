@@ -7,6 +7,8 @@ di Home Assistant (voce **Colf**).
 
 - **Panoramica**: arretrati da pagare, netto del mese, ferie residue, tredicesima, TFR, contributi da versare, avvisi.
 - **Calendario**: clicca un giorno per inserire ore lavorate, ferie, permessi, malattia o assenze non retribuite.
+  I giorni dell'orario contrattuale sono già compilati come lavorati fino alla fine del mese corrente: tocca un
+  giorno per modificarlo o svuotarlo (resta come lo lasci). Si può spegnere in Impostazioni → Regole di calcolo.
   "Compila con orario contrattuale" riempie il mese con l'orario settimanale, saltando le festività.
 - **Cedolino**: prospetto paga del mese (lordo, trattenute, netto), pagamenti registrati, voci extra
   (anticipo TFR, rimborsi), export PDF ed Excel.

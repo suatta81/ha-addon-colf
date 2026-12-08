@@ -8,7 +8,7 @@ import time
 import urllib.request
 from datetime import date, datetime
 
-from engine import MESI, Calcolo
+from engine import MESI, Calcolo, precompila
 
 log = logging.getLogger("colf.ha")
 TOKEN = os.environ.get("SUPERVISOR_TOKEN")
@@ -53,6 +53,7 @@ def aggiorna_sensori(store):
     if not s["mod_sensori"]:
         return
     for w in store.rows("lavoratori", "attivo=1"):
+        precompila(store, w["id"])
         c = Calcolo(store, w["id"])
         p = c.panoramica()
         n = f"Colf {w.get('nome') or ''}".strip()

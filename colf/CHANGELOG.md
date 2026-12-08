@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+- **Calendario già compilato**: i giorni dell'orario contrattuale risultano lavorati in automatico, fino alla fine
+  del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resta come lo lasci e non viene ricompilato.
+  Le festività non vengono segnate come lavorate (sono pagate comunque). Le settimane in cui il lavoro è già
+  registrato in un altro giorno (giorno spostato o vecchio orario) non vengono raddoppiate.
+  Si spegne da Impostazioni → Regole di calcolo.
+- Il pulsante del calendario diventa "Riempi i giorni vuoti" quando la precompilazione è attiva.
+
 ## 1.2.0
 - **Controllo accesso** dalla scheda Configurazione dell'app: elenco degli utenti consentiti e degli utenti
   in sola lettura (nome utente o nome visualizzato di Home Assistant).

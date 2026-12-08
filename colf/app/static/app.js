@@ -137,7 +137,7 @@ async function vCalendario() {
   const c = await get(L(`calendario?${ym()}`));
   const tipi = S.meta.tipi_voce;
   let h = `<div class="row">${meseNav()}<span class="sp"></span>
-    <button class="b" onclick="compila(false)">Compila con orario contrattuale</button>
+    <button class="b" onclick="compila(false)" title="Riempie i giorni vuoti del mese con l'orario contrattuale">${S.set.precompila_calendario ? "Riempi i giorni vuoti" : "Compila con orario contrattuale"}</button>
     <button class="b" onclick="apriCedolino('${S.anno}-${String(S.mese).padStart(2, "0")}')">Vai al cedolino</button></div>`;
   h += `<div class="cal">` + GG.map((g) => `<div class="h">${g}</div>`).join("");
   const primo = new Date(c.giorni[0].data + "T12:00");
@@ -383,6 +383,7 @@ const REGOLE = [
   ["tredicesima_in_dicembre", "Tredicesima nel cedolino di dicembre", "Se spento, aggiungila a mano come voce."],
   ["festa_4_ottobre", "San Francesco (4 ottobre) festivo dal 2026", "Legge 151/2025."],
   ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
+  ["precompila_calendario", "Calendario già compilato con l'orario contrattuale", "I giorni previsti dal contratto (es. il giovedì) risultano lavorati in automatico, fino alla fine del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resterà come lo lasci."],
   ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
   ["sospendi_maturazione_non_retribuito", "Le assenze non retribuite sospendono la maturazione", "Un mese con almeno metà orario non retribuito non matura ferie, tredicesima e festività."],
 ];

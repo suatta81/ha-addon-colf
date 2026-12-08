@@ -85,6 +85,15 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (k, v))
             self.db.commit()
 
+    def precompilato(self) -> dict:
+        """{id lavoratore: ultimo giorno già precompilato}: oltre quella data i giorni svuotati restano vuoti."""
+        return json.loads(self.get_meta("precompilato", "{}"))
+
+    def set_precompilato(self, lid, data_iso):
+        p = self.precompilato()
+        p[str(lid)] = data_iso
+        self.set_meta("precompilato", json.dumps(p))
+
     # --- CRUD generico -------------------------------------------------
     def rows(self, table, where="", params=()):
         q = f"SELECT * FROM {table}" + (f" WHERE {where}" if where else "")
@@ -138,7 +147,7 @@ class Store:
 
     # --- backup ---------------------------------------------------------
     def backup(self) -> dict:
-        out = {"versione": 1, "settings": self.settings()}
+        out = {"versione": 1, "settings": self.settings(), "precompilato": self.precompilato()}
         for t in TABELLE:
             out[t] = self.rows(t)
         return out
@@ -151,6 +160,8 @@ class Store:
                     cols = ["id"] + [c for c in CAMPI[t] if c in r]
                     self.db.execute(f"INSERT INTO {t} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                                     [r.get(c) for c in cols])
+            self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('precompilato', ?)",
+                            (json.dumps(data.get("precompilato", {})),))
             if "settings" in data:
                 self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('settings', ?)",
                                 (json.dumps(data["settings"]),))

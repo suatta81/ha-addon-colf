@@ -574,3 +574,38 @@ class Calcolo:
                 out["avvisi"].append(f"Dal {data_scatto:%d/%m/%Y} scatta un aumento di anzianità (+4% della paga "
                                      "base minima): aggiungi la nuova paga in Lavoratrice → Paghe.")
         return out
+
+
+def precompila(store, lid, oggi=None) -> int:
+    """Segna come lavorati i giorni dell'orario contrattuale fino alla fine del mese corrente.
+
+    Ogni giorno viene precompilato una sola volta: se poi lo svuoti o lo cambi, resta come lo hai lasciato.
+    Salta festività, giorni fuori servizio, giorni che hanno già delle voci e settimane in cui il lavoro
+    è già registrato in un altro giorno (es. prima lavorava di lunedì).
+    """
+    if not store.settings().get("precompila_calendario", True):
+        return 0
+    c = Calcolo(store, lid, oggi)
+    oggi = c.oggi
+    fine = date(oggi.year, oggi.month, calendar.monthrange(oggi.year, oggi.month)[1])
+    if c.cessazione:
+        fine = min(fine, c.cessazione)
+    fatto = store.precompilato().get(str(lid))
+    inizio = max(c.assunzione, d(fatto) + timedelta(days=1)) if fatto else c.assunzione
+    def spostato(g):
+        # nella stessa settimana c'è già lavoro in un giorno fuori orario (giorno spostato, vecchio orario):
+        # quella settimana è già registrata e non va raddoppiata
+        lun = g - timedelta(days=g.weekday())
+        return any(c.voci.get(lun + timedelta(days=i)) and not c.orario.get(i) for i in range(7))
+
+    n = 0
+    g = inizio
+    while g <= fine:
+        ore = c.orario.get(g.weekday(), 0)
+        if ore and c.in_servizio(g) and not c.nome_festivita(g) and not c.voci.get(g) and not spostato(g):
+            store.set_voci_giorno(lid, g.isoformat(), {"lavoro": ore})
+            n += 1
+        g += timedelta(days=1)
+    if inizio <= fine:
+        store.set_precompilato(lid, fine.isoformat())
+    return n

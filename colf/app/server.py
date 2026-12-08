@@ -10,7 +10,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 import exports
 import ha
 from defaults import DEFAULT_SETTINGS, TIPI_EXTRA, TIPI_VOCE
-from engine import MESI, Calcolo
+from engine import MESI, Calcolo, precompila
 from store import Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -26,6 +26,7 @@ def oggi():
 
 
 def calc(lid):
+    precompila(store, lid, oggi())
     return Calcolo(store, lid, oggi())
 
 

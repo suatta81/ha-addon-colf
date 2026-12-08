@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "malattia_pct_primi3": 50,
     "giorno_pagamento": 5,                # stipendio entro il giorno N del mese successivo
     "usa_eccedenze": True,                # un pagamento in eccesso salda i debiti più vecchi
+    "precompila_calendario": True,        # i giorni dell'orario contrattuale risultano già lavorati
 
     # Notifiche
     "notify_service": "",                 # es. notify.mobile_app_iphone; vuoto = notifica persistente
