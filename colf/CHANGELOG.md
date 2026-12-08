@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+- Contributi (Panoramica e Anno): colonne separate **INPS** (l'importo dell'avviso pagoPA) e **Cassa Colf** (codice F2).
+  "Segna versato" propone l'importo INPS; il versato copre prima l'INPS, poi la Cassa Colf.
+
 ## 1.6.0
 - **Contributi come l'INPS**: le ore si contano per settimana (domenica-sabato, nel mese del sabato) con l'orario
   del contratto, ferie e festività comprese; si tolgono le ore non retribuite e si aggiungono quelle pagate oltre

@@ -137,6 +137,9 @@ function tabelleResponsive(root) {
 }
 
 // ------------------------------------------------------------- panoramica
+// residuo di un trimestre diviso tra INPS e Cassa Colf: il versato copre prima l'INPS (il bollettino), poi la Cassa Colf
+const restoQ = (q) => { const i = Math.max(0, q.inps_totale - q.pagato); return { inps: i, cassa: Math.max(0, q.totale - q.pagato - i), tot: q.totale - q.pagato }; };
+const segnaQ = (q) => { const r = restoQ(q); const v = r.inps > 0.004 ? r.inps : r.tot; return `<button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${v.toFixed(2)})">Segna versato</button>`; };
 async function vPanoramica() {
   const p = await get(L("panoramica"));
   const s = S.set;
@@ -156,9 +159,9 @@ async function vPanoramica() {
     h += `</table><p class="small muted">Le differenze dei mesi passati nascono quasi sempre da festività o tredicesima non pagate: controlla il cedolino del mese.</p></div>`;
   }
   if (p.inps_da_pagare?.length) {
-    h += `<div class="card"><h3>Contributi da versare</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">Totale</th><th>Scadenza</th><th></th></tr>`;
-    h += p.inps_da_pagare.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.totale - q.pagato)}</td><td>${dt(q.scadenza)}</td><td><button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${(q.totale - q.pagato).toFixed(2)})">Segna versato</button></td></tr>`).join("");
-    h += `</table></div>`;
+    h += `<div class="card"><h3>Contributi da versare</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">INPS</th>${S.set.mod_cassa_colf ? `<th class="n">Cassa Colf</th><th class="n">Totale</th>` : ""}<th>Scadenza</th><th></th></tr>`;
+    h += p.inps_da_pagare.map((q) => { const r = restoQ(q); return `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(r.inps)}</td>${S.set.mod_cassa_colf ? `<td class="n">${eur(r.cassa)}</td><td class="n"><b>${eur(r.tot)}</b></td>` : ""}<td>${dt(q.scadenza)}</td><td>${segnaQ(q)}</td></tr>`; }).join("");
+    h += `</table>${S.set.mod_cassa_colf ? `<p class="small muted">INPS: l'importo dell'avviso pagoPA. Cassa Colf: contributo di assistenza contrattuale (codice F2), da aggiungere al bollettino. "Segna versato" propone l'importo INPS; quanto versi copre prima l'INPS, poi la Cassa Colf.</p>` : ""}</div>`;
   }
   return h;
 }
@@ -337,8 +340,8 @@ async function vAnno() {
     h += `</table><p class="small muted">Anticipo massimo (70%): ${eur(a.tfr.anticipo_max_70)}. Rivalutazione = 1,5% + 75% dell'inflazione ISTAT (da inserire in Impostazioni).</p></div>`;
   }
   if (a.inps.length) {
-    h += `<div class="card"><h3>Contributi trimestrali</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">Totale</th><th class="n">Lavoratrice</th><th class="n">Datore</th><th>Scadenza</th><th class="n">Versato</th><th></th></tr>`;
-    h += a.inps.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.totale)}</td><td class="n">${eur(q.quota_lavoratore)}</td><td class="n">${eur(q.quota_datore)}</td><td>${dt(q.scadenza)}</td><td class="n">${eur(q.pagato)}</td><td>${q.ore && q.pagato < q.totale - 0.01 ? `<button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${(q.totale - q.pagato).toFixed(2)})">Segna versato</button>` : ""}</td></tr>`).join("");
+    h += `<div class="card"><h3>Contributi trimestrali</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">INPS</th>${s.mod_cassa_colf ? `<th class="n">Cassa Colf</th>` : ""}<th class="n">Totale</th><th class="n">Lavoratrice</th><th class="n">Datore</th><th>Scadenza</th><th class="n">Versato</th><th></th></tr>`;
+    h += a.inps.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.inps_totale)}</td>${s.mod_cassa_colf ? `<td class="n">${eur(q.cassa_colf_totale)}</td>` : ""}<td class="n">${eur(q.totale)}</td><td class="n">${eur(q.quota_lavoratore)}</td><td class="n">${eur(q.quota_datore)}</td><td>${dt(q.scadenza)}</td><td class="n">${eur(q.pagato)}</td><td>${q.ore && q.pagato < q.totale - 0.01 ? segnaQ(q) : ""}</td></tr>`).join("");
     h += `</table><p class="small muted">${s.inps_ore_settimane ? "Ore come le conta l'INPS: orario settimanale × settimane (domenica-sabato) del trimestre, meno le ore non retribuite, più quelle pagate oltre l'orario." : "Ore retribuite: lavoro, ferie, festività, permessi, malattia."}${s.mod_cassa_colf ? " Il totale comprende la Cassa Colf (codice F2): se nel bollettino non c'è, resta da versare." : ""}</p></div>`;
   }
   if (s.mod_festivita) {
