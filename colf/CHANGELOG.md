@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+- Interfaccia adatta a iPhone e iPad: tabelle come schede su telefono, cedolino compatto, schede di
+  navigazione scorrevoli, calendario compatto, finestre dal basso, niente zoom automatico di iOS sui campi,
+  pulsanti più grandi sui dispositivi touch.
+
 ## 1.0.1
 - Rettifiche manuali anche per **stipendio del mese** (compare nel cedolino come "Rettifica") e
   **tredicesima dell'anno** (si riflette anche su cedolino di dicembre e TFR).

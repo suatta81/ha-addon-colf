@@ -67,6 +67,20 @@ async function render() {
   const m = $("#main");
   if (!S.lid && !["impostazioni", "lavoratore"].includes(S.tab)) S.tab = "lavoratore";
   try { m.innerHTML = await VISTE[S.tab](); } catch (e) { m.innerHTML = `<div class="avviso">Errore: ${esc(e.message)}</div>`; }
+  tabelleResponsive(m);
+}
+
+// Su telefono le tabelle diventano schede: ogni cella riceve l'etichetta della sua colonna
+function tabelleResponsive(root) {
+  root.querySelectorAll("table:not(.noresp)").forEach((t) => {
+    const intest = [...(t.rows[0]?.cells || [])].map((c) => c.tagName === "TH" ? c.textContent.trim() : "");
+    if (!intest.some(Boolean)) return;
+    t.classList.add("resp");
+    [...t.rows].slice(1).forEach((r) => [...r.cells].forEach((c, i) => {
+      c.dataset.label = intest[i] || "";
+      if (!c.textContent.trim() && !c.querySelector("input,select,button")) c.classList.add("vuota");
+    }));
+  });
 }
 
 // ------------------------------------------------------------- panoramica
@@ -120,7 +134,7 @@ async function vCalendario() {
     const n = +g.data.slice(8);
     const fest = g.festivita && S.set.mod_festivita;
     const cls = ["day", !g.in_servizio && "off", fest && "fest", g.data === S.meta.oggi && "today"].filter(Boolean).join(" ");
-    let pills = Object.entries(g.voci).map(([t, o]) => t === "festivita_esclusa" ? `<span class="pill p-${t}">fest. esclusa</span>` : `<span class="pill p-${t}">${esc(etichetta(t))} ${num(o)}h</span>`).join("");
+    let pills = Object.entries(g.voci).map(([t, o]) => t === "festivita_esclusa" ? `<span class="pill p-${t}">fest. esclusa</span>` : `<span class="pill p-${t}" title="${esc(etichetta(t))}"><span class="t">${esc(etichetta(t))} </span>${num(o)}h</span>`).join("");
     h += `<div class="${cls}" ${g.in_servizio ? `onclick='dlgGiorno(${JSON.stringify(g).replace(/'/g, "&#39;")})'` : ""}>
       <div class="num">${n}${g.previste ? `<span class="prev">${num(g.previste)}h</span>` : ""}</div>
       ${fest ? `<div class="fn">${esc(g.festivita)}</div>` : ""}${pills}${g.nota ? `<div class="fn">📝 ${esc(g.nota)}</div>` : ""}</div>`;
@@ -170,7 +184,7 @@ async function vCedolino() {
   let h = `<div class="row">${meseNav()}<span class="sp"></span>
     <button class="b" onclick="scarica(L('export/cedolino.pdf?${ym()}'))">⬇ PDF</button>
     <button class="b" onclick="scarica(L('export/cedolino.xlsx?${ym()}'))">⬇ Excel</button></div>`;
-  h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table><tr><th>Voce</th><th class="n">Ore</th><th class="n">Tariffa</th><th class="n">Importo</th></tr>`;
+  h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table class="ced noresp"><tr><th>Voce</th><th class="n">Ore</th><th class="n">Tariffa</th><th class="n">Importo</th></tr>`;
   h += c.righe.map((r) => `<tr><td>${esc(r.descrizione)}</td><td class="n">${num(r.ore)}</td><td class="n">${r.tariffa ? eur(r.tariffa) : ""}</td><td class="n">${eur(r.importo)}</td></tr>`).join("");
   if (!c.righe.length) h += `<tr><td colspan="4" class="muted">Nessuna ora registrata: compila il calendario.</td></tr>`;
   h += `<tr class="tot"><td>Totale lordo</td><td></td><td></td><td class="n">${eur(c.lordo)}</td></tr>`;

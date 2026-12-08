@@ -66,4 +66,74 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 8px 14px;
   border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
 #toast.on { opacity: .95; }
-@media (max-width: 640px) { .day { min-height: 62px; padding: 3px; } .day .fn { display: none; } main { padding: 10px; } }
+.tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* ---------- tablet (iPad verticale) ---------- */
+@media (max-width: 1024px) {
+  main { padding: 12px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  th, td { padding: 6px 5px; }
+}
+
+/* ---------- touch: bersagli più grandi ---------- */
+@media (hover: none) {
+  nav button, button.b, a.b { min-height: 40px; }
+  button.b.sm { min-height: 34px; padding: 5px 10px; }
+  input, select { min-height: 38px; }
+}
+
+/* ---------- telefono ---------- */
+@media (max-width: 700px) {
+  body { font-size: 15px; }
+  header { padding: 6px 8px; gap: 6px; }
+  header h1 { display: none; }                       /* il titolo lo mostra già Home Assistant */
+  #sel-lavoratore { width: 100%; }
+  nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; width: 100%; }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { white-space: nowrap; padding: 9px 12px; flex: 0 0 auto; }
+  main { padding: 10px 10px calc(20px + env(safe-area-inset-bottom)); }
+  .card { padding: 12px; border-radius: 12px; }
+  .grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi { padding: 10px 11px; }
+  .kpi .v { font-size: 19px; }
+  h2 { font-size: 16px; } h3 { font-size: 15px; }
+  /* niente zoom automatico di iOS sui campi */
+  input, select, textarea, label.f input, label.f select, label.f textarea { font-size: 16px; }
+  input[type=number] { width: 100%; }
+  .form { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row { gap: 6px; }
+
+  /* tabelle → schede: ogni riga diventa un blocco "etichetta : valore" */
+  table.resp, table.resp tbody { display: block; }
+  table.resp tr:first-child:has(th) { display: none; }
+  table.resp tr { display: block; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  table.resp td { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    border: 0; padding: 2px 0; text-align: right; }
+  table.resp td::before { content: attr(data-label); color: var(--muted); font-size: 13px; text-align: left; font-weight: 500; }
+  table.resp td:first-child { font-weight: 650; font-size: 15px; justify-content: flex-start; text-align: left; }
+  table.resp td:first-child::before { display: none; }
+  table.resp td:empty, table.resp td.vuota { display: none; }
+  table.resp tr.tot { border-top: 2px solid var(--line); }
+  table.resp tr.tot td { border: 0; }
+  table.resp td .b { margin-top: 4px; }
+
+  /* calendario compatto */
+  .cal { gap: 3px; }
+  .cal .h { font-size: 11px; }
+  .day { min-height: 58px; padding: 3px; border-radius: 8px; }
+  .day .num { font-size: 12px; }
+  .day .prev, .day .fn { display: none; }
+  .day .pill { display: block; font-size: 10.5px; padding: 0 3px; margin: 2px 0 0; text-align: center; border-radius: 6px; }
+  .day .pill .t { display: none; }
+
+  /* finestre dal basso, a tutta larghezza */
+  dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 92vh;
+    overflow-y: auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border: 0; }
+  dialog .row .b { flex: 1 1 auto; }
+}
+a { color: var(--pri); }
+@media (max-width: 700px) {
+  table.ced th:nth-child(3), table.ced td:nth-child(3) { display: none; }   /* tariffa */
+  table.ced td, table.ced th { padding: 6px 3px; font-size: 14px; }
+  table.ced td:first-child { width: 62%; }
+}
