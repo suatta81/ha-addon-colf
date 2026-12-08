@@ -36,9 +36,13 @@ CAMPI = {
     "paghe": ["lavoratore_id", "dal", "paga_oraria", "paga_base", "superminimo", "netto_fisso", "nota"],
     "voci": ["lavoratore_id", "data", "tipo", "ore", "nota"],
     "extra": ["lavoratore_id", "anno", "mese", "tipo", "descrizione", "importo"],
-    "pagamenti": ["lavoratore_id", "data", "tipo", "riferimento", "importo", "nota"],
-    "rettifiche": ["lavoratore_id", "data", "tipo", "valore", "nota"],
+    "pagamenti": ["lavoratore_id", "data", "tipo", "riferimento", "importo", "nota", "voci", "rif_bonifico"],
+    "rettifiche": ["lavoratore_id", "data", "tipo", "valore", "nota", "data_pagamento", "rif_bonifico"],
 }
+
+# Colonne aggiunte dopo la 1.0: migrazione automatica dei database esistenti
+MIGRAZIONI = [("pagamenti", "voci", "TEXT"), ("pagamenti", "rif_bonifico", "TEXT"),
+              ("rettifiche", "data_pagamento", "TEXT"), ("rettifiche", "rif_bonifico", "TEXT")]
 
 
 class Store:
@@ -48,6 +52,9 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        for tab, col, tipo in MIGRAZIONI:
+            if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({tab})")}:
+                self.db.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {tipo}")
         self.db.commit()
 
     # --- impostazioni -------------------------------------------------

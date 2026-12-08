@@ -32,10 +32,22 @@ di Home Assistant (voce **Colf**).
 
 Le tabelle INPS vanno aggiornate ogni anno dalla circolare di gennaio/febbraio (Impostazioni → "Aggiungi anno").
 
+## Pagamenti
+
+Nel **Cedolino** puoi:
+- spuntare una o più voci e premere **Paga voci selezionate**: l'importo proposto è il netto delle voci scelte, ma puoi
+  cambiarlo (es. tredicesima pagata 209 € invece di 180,56 €);
+- usare **Registra pagamento del mese** per un pagamento generico, che salda le voci in ordine.
+
+Ogni pagamento ha data, importo, riferimento del bonifico (facoltativo) e nota. Se paghi più del dovuto, la differenza
+salda prima le altre voci aperte dello stesso mese e poi quelle dei mesi più vecchi (opzione *Un pagamento in eccesso
+salda i debiti più vecchi*); se l'opzione è spenta resta come credito.
+
 ## Rettifiche manuali
 
 In **Lavoratrice → Rettifiche** puoi correggere, con segno + o −: stipendio del mese (cambia il dovuto del mese
-della data), tredicesima dell'anno, ore di ferie, ore di permesso, fondo TFR.
+della data), tredicesima dell'anno, ore di ferie, ore di permesso, fondo TFR. Anche le rettifiche hanno i campi
+facoltativi data pagamento e riferimento bonifico.
 
 ## Sensori creati (se attivi)
 

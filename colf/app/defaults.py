@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "malattia_giorni": [[6, 8], [24, 10], [None, 15]],  # [anzianità fino a N mesi, giorni pagati/anno]
     "malattia_pct_primi3": 50,
     "giorno_pagamento": 5,                # stipendio entro il giorno N del mese successivo
+    "usa_eccedenze": True,                # un pagamento in eccesso salda i debiti più vecchi
 
     # Notifiche
     "notify_service": "",                 # es. notify.mobile_app_iphone; vuoto = notifica persistente

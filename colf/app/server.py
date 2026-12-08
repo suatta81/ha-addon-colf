@@ -129,6 +129,8 @@ def aggiungi(lid, tab):
         return jsonify({"errore": "tabella sconosciuta"}), 404
     d = request.get_json()
     d["lavoratore_id"] = lid
+    if isinstance(d.get("voci"), list):
+        d["voci"] = json.dumps(d["voci"])
     return jsonify({"id": store.insert(tab, d)})
 
 
@@ -136,7 +138,10 @@ def aggiungi(lid, tab):
 def modifica(tab, rid):
     if tab not in FIGLIE:
         return jsonify({"errore": "tabella sconosciuta"}), 404
-    store.update(tab, rid, request.get_json())
+    d = request.get_json()
+    if isinstance(d.get("voci"), list):
+        d["voci"] = json.dumps(d["voci"])
+    store.update(tab, rid, d)
     return jsonify(store.get(tab, rid))
 
 

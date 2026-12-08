@@ -155,3 +155,40 @@ def test_backup_restore(store, tmp_path):
     s2.restore(b)
     assert len(s2.rows("voci")) == len(store.rows("voci"))
     assert Calcolo(s2, store.lid, date(2026, 12, 8)).cedolino(2026, 11)["netto"] == pytest.approx(197.91)
+
+
+def test_pagamento_per_voce_ed_eccedenza(store):
+    # dicembre 2025: ore pagate con 190 generici; poi tredicesima pagata 209 invece di 180,56
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-01-05", "tipo": "stipendio",
+                               "riferimento": "2025-12", "importo": 190})
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2025-12-20", "tipo": "stipendio",
+                               "riferimento": "2025-12", "importo": 209, "voci": json.dumps(["13A|2025"]),
+                               "rif_bonifico": "CRO123"})
+    c = calc(store)
+    dic = c.cedolino(2025, 12)
+    t13 = next(x for x in dic["non_soggette"] if x["codice"] == "13A")
+    assert t13["stato"] == "pagata" and t13["pagato"] == pytest.approx(180.56)
+    assert t13["fonti"][0]["rif_bonifico"] == "CRO123"
+    # la somma dei netti per voce coincide con il netto del cedolino
+    assert sum(x["netto"] for x in dic["righe"] + dic["non_soggette"]) == pytest.approx(dic["netto"], abs=0.01)
+    # l'eccedenza (28,44) salda prima le altre voci aperte di dicembre
+    assert dic["da_pagare"] < c._cedolino_base(2025, 12)["netto"] - 190 - 180.56 + 0.01
+    # il totale degli arretrati tiene conto di tutto il pagato
+    tot_dovuto = sum(c._cedolino_base(a, m)["netto"] for a, m in c.mesi_servizio() if (a, m) < (2026, 12))
+    assert c.saldo()["totale"] == pytest.approx(tot_dovuto - 190 - 209, abs=0.02)
+
+
+def test_eccedenza_salda_mesi_vecchi(store):
+    # un pagamento in eccesso a marzo 2025 salda anche aprile (il debito aperto più vecchio dopo marzo)
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2025-04-05", "tipo": "stipendio",
+                               "riferimento": "2025-03", "importo": 600})
+    c = calc(store)
+    mar, apr = c.cedolino(2025, 3), c.cedolino(2025, 4)
+    assert mar["da_pagare"] == pytest.approx(0, abs=0.01)
+    assert apr["da_pagare"] == pytest.approx(0, abs=0.01)
+    assert any(f.get("eccedenza") for x in apr["righe"] for f in x.get("fonti", []))
+    store.save_settings({"usa_eccedenze": False})
+    c2 = calc(store)
+    assert c2.cedolino(2025, 4)["da_pagare"] > 0
+    assert c2.cedolino(2025, 3)["credito"] > 0          # l'eccedenza resta come credito di marzo
+    assert c2.saldo()["totale"] == pytest.approx(c.saldo()["totale"], abs=0.01)

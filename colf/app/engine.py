@@ -187,7 +187,8 @@ class Calcolo:
         return tot, lav
 
     # --------------------------------------------------------------- cedolino
-    def cedolino(self, anno, mese) -> dict:
+    def _cedolino_base(self, anno, mese) -> dict:
+        """Cedolino senza lo stato dei pagamenti."""
         key = (anno, mese)
         if key in self._cache_mese:
             return self._cache_mese[key]
@@ -199,7 +200,7 @@ class Calcolo:
         giorni = []
         mal = self._malattia_pct() if S["mod_malattia"] else {}
         magg = S["maggiorazione_festiva_pct"] / 100
-        acc = defaultdict(lambda: {"ore": 0.0, "importo": 0.0, "tariffa": None})
+        acc = defaultdict(lambda: {"ore": 0.0, "importo": 0.0, "tariffa": None, "tratt": 0.0})
 
         def add(codice, descr, ore, tariffa, importo, inps_ore):
             nonlocal ore_inps, trattenuta, contrib_tot
@@ -214,6 +215,7 @@ class Calcolo:
                     c_lav = paga["paga_oraria"] - paga["netto_fisso"]
                 trattenuta += ore * c_lav
                 contrib_tot += ore * c_tot
+                acc[k]["tratt"] += ore * c_lav
 
         for g in self.giorni_mese(anno, mese):
             if not self.in_servizio(g):
@@ -255,30 +257,40 @@ class Calcolo:
         ordine = ["ORD", "FL", "MF", "FER", "FES", "PER", "MAL", "NR"]
         for (codice, descr, tariffa), a in sorted(acc.items(), key=lambda x: (ordine.index(x[0][0]), x[0][1])):
             righe.append({"codice": codice, "descrizione": descr, "ore": r2(a["ore"]), "tariffa": tariffa,
-                          "importo": r2(a["importo"]), "inps": codice not in ("MF", "NR")})
+                          "importo": r2(a["importo"]), "inps": codice not in ("MF", "NR"),
+                          "netto": r2(a["importo"] - a["tratt"]), "chiave": f"{codice}|{descr}|{tariffa}"})
         lordo = r2(sum(x["importo"] for x in righe))
 
         non_soggette = []
         if S["mod_tredicesima"] and S["tredicesima_in_dicembre"] and mese == 12:
             t = self.tredicesima(anno)
             if t:
-                non_soggette.append({"codice": "13A", "descrizione": f"Tredicesima {anno}", "importo": t})
+                non_soggette.append({"codice": "13A", "descrizione": f"Tredicesima {anno}", "importo": t,
+                                     "chiave": f"13A|{anno}"})
         elif S["mod_tredicesima"] and self.cessazione and (self.cessazione.year, self.cessazione.month) == (anno, mese):
             t = self.tredicesima(anno, mese)
             if t:
-                non_soggette.append({"codice": "13A", "descrizione": f"Ratei tredicesima {anno}", "importo": t})
+                non_soggette.append({"codice": "13A", "descrizione": f"Ratei tredicesima {anno}", "importo": t,
+                                     "chiave": f"13A|{anno}"})
         for r in self.rettifiche:
             g = d(r["data"])
             if r["tipo"] == "stipendio" and (g.year, g.month) == (anno, mese):
                 non_soggette.append({"codice": "RET", "descrizione": "Rettifica" + (f": {r['nota']}" if r.get("nota") else ""),
-                                     "importo": r2(r["valore"] or 0)})
+                                     "importo": r2(r["valore"] or 0), "chiave": f"RET|{r['id']}",
+                                     "rif_bonifico": r.get("rif_bonifico"), "data_pagamento": r.get("data_pagamento")})
         for e in self.extra:
             if e["anno"] == anno and e["mese"] == mese:
                 non_soggette.append({"codice": e["tipo"], "descrizione": e["descrizione"] or e["tipo"],
-                                     "importo": r2(e["importo"] or 0), "id": e["id"]})
+                                     "importo": r2(e["importo"] or 0), "id": e["id"], "chiave": f"EXT|{e['id']}"})
 
         trattenuta = r2(trattenuta)
         netto_ore = r2(lordo - trattenuta)
+        soggette = [x for x in righe if x["inps"] and x["importo"]]
+        if soggette:  # i centesimi di arrotondamento vanno sull'ultima voce (di solito le festività)
+            diff = r2(netto_ore - sum(x["netto"] for x in righe))
+            soggette[-1]["netto"] = r2(soggette[-1]["netto"] + diff)
+        for x in non_soggette:
+            x["netto"] = x["importo"]
         tot_non_sogg = r2(sum(x["importo"] for x in non_soggette))
         netto = r2(netto_ore + tot_non_sogg)
         rif = f"{anno}-{mese:02d}"
@@ -295,6 +307,102 @@ class Calcolo:
         }
         self._cache_mese[key] = res
         return res
+
+    # -------------------------------------------------- pagamenti per voce
+    def allocazione(self) -> dict:
+        """Assegna i pagamenti alle singole voci dei cedolini.
+
+        Ordine: 1) pagamenti con voci selezionate, sulle voci indicate; 2) pagamenti generici (e rettifiche
+        negative) sulle voci ancora aperte del mese, in ordine; 3) se attivo `usa_eccedenze`, quanto avanza
+        salda le voci aperte dei mesi più vecchi. Il resto è credito a favore del datore.
+        """
+        if hasattr(self, "_alloc"):
+            return self._alloc
+        rif_mesi = {f"{a}-{m:02d}": (a, m) for a, m in self.mesi_servizio()}
+        for p in self.pagamenti:  # pagamenti riferiti a mesi futuri
+            if p["tipo"] == "stipendio" and p["riferimento"] and p["riferimento"] not in rif_mesi:
+                try:
+                    a, m = (int(x) for x in p["riferimento"].split("-"))
+                    if self.in_servizio_mese(a, m):
+                        rif_mesi[p["riferimento"]] = (a, m)
+                except ValueError:
+                    pass
+        mesi = {}
+        for rif, (a, m) in sorted(rif_mesi.items()):
+            c = self._cedolino_base(a, m)
+            voci = []
+            crediti_mese = []
+            for x in c["righe"] + c["non_soggette"]:
+                if x["netto"] > 0.004:
+                    voci.append({"chiave": x["chiave"], "descrizione": x["descrizione"], "netto": x["netto"],
+                                 "pagato": 0.0, "fonti": []})
+                elif x["netto"] < -0.004:
+                    crediti_mese.append((-x["netto"], {"tipo": "rettifica", "descrizione": x["descrizione"],
+                                                       "data": x.get("data_pagamento"), "rif_bonifico": x.get("rif_bonifico"),
+                                                       "mese": rif}))
+            mesi[rif] = {"voci": voci, "titolo": c["titolo"], "crediti": crediti_mese}
+
+        def applica(v, importo, fonte):
+            q = min(r2(v["netto"] - v["pagato"]), importo)
+            if q > 0.004:
+                v["pagato"] = r2(v["pagato"] + q)
+                v["fonti"].append(dict(fonte, importo=r2(q)))
+                return q
+            return 0.0
+
+        def a_cascata(voci, importo, fonte):
+            for v in voci:
+                if importo <= 0.004:
+                    break
+                importo = r2(importo - applica(v, importo, fonte))
+            return importo
+
+        eccedenze = []
+        pag = sorted((p for p in self.pagamenti if p["tipo"] == "stipendio"), key=lambda p: (p["data"] or "", p["id"]))
+        for rif, M in mesi.items():
+            generici = []
+            for p in pag:
+                if p["riferimento"] != rif:
+                    continue
+                fonte = {"tipo": "pagamento", "id": p["id"], "data": p["data"], "rif_bonifico": p.get("rif_bonifico"),
+                         "mese": rif}
+                resto = float(p["importo"] or 0)
+                scelte = json.loads(p.get("voci") or "[]")
+                if scelte:
+                    resto = a_cascata([v for v in M["voci"] if v["chiave"] in scelte], resto, fonte)
+                generici.append((resto, fonte))
+            for imp, fonte in M["crediti"] + generici:
+                resto = a_cascata(M["voci"], imp, fonte)
+                if resto > 0.004:
+                    eccedenze.append([resto, fonte])
+        if self.s["usa_eccedenze"]:
+            tutte = [v for M in mesi.values() for v in M["voci"]]
+            for e in eccedenze:
+                fonte = dict(e[1], eccedenza=True)
+                e[0] = a_cascata(tutte, e[0], fonte)
+        credito_per_mese = defaultdict(float)
+        for imp, fonte in eccedenze:
+            credito_per_mese[fonte["mese"]] += imp
+        for rif, M in mesi.items():
+            for v in M["voci"]:
+                v["residuo"] = r2(v["netto"] - v["pagato"])
+                v["stato"] = "pagata" if v["residuo"] < 0.01 else ("parziale" if v["pagato"] > 0 else "da_pagare")
+            M["credito"] = r2(credito_per_mese.get(rif, 0))
+            M["da_pagare"] = r2(sum(v["residuo"] for v in M["voci"]) - M["credito"])
+        self._alloc = {"mesi": mesi, "credito": r2(sum(credito_per_mese.values()))}
+        return self._alloc
+
+    def cedolino(self, anno, mese) -> dict:
+        c = dict(self._cedolino_base(anno, mese))
+        M = self.allocazione()["mesi"].get(c["riferimento"])
+        stato = {v["chiave"]: v for v in M["voci"]} if M else {}
+        for lista in ("righe", "non_soggette"):
+            c[lista] = [dict(x, **{k: stato[x["chiave"]][k] for k in ("pagato", "residuo", "stato", "fonti")})
+                        if x.get("chiave") in stato else x for x in c[lista]]
+        if M:
+            c["da_pagare"] = M["da_pagare"]
+            c["credito"] = M["credito"]
+        return c
 
     def _scadenza_stipendio(self, anno, mese):
         a, m = (anno + 1, 1) if mese == 12 else (anno, mese + 1)
@@ -348,7 +456,7 @@ class Calcolo:
             for m in range(1, ultimo_mese + 1):
                 if not self.in_servizio_mese(anno, m):
                     continue
-                c = self.cedolino(anno, m)
+                c = self._cedolino_base(anno, m)
                 retr += sum(x["importo"] for x in c["righe"] if x["codice"] != "MF")
             tredi = self.tredicesima(anno, ultimo_mese)
             retr += tredi
@@ -380,7 +488,7 @@ class Calcolo:
             for m in range(3 * q - 2, 3 * q + 1):
                 if date(anno, m, 1) > self.oggi.replace(day=1) + timedelta(days=31) or not self.in_servizio_mese(anno, m):
                     continue
-                c = self.cedolino(anno, m)
+                c = self._cedolino_base(anno, m)
                 ore += c["ore_retribuite_inps"]
                 tot += c["contributi_totali"]
                 lav += c["trattenuta_inps"]

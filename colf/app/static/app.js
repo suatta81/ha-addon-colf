@@ -34,9 +34,9 @@ function scarica(url) { window.location.href = "api/" + url; }
 // ---------------------------------------------------------------- dialoghi
 function dialogo(html, onOk) {
   const dlg = $("#dlg"), f = $("#dlg-form");
-  f.innerHTML = html + `<div class="row" style="margin-top:14px"><span class="sp"></span><button class="b" value="annulla">Annulla</button><button class="b pri" value="ok">Salva</button></div>`;
+  // "Annulla" è type=button: chiude sempre, anche con campi obbligatori vuoti
+  f.innerHTML = html + `<div class="row" style="margin-top:14px"><span class="sp"></span><button type="button" class="b" onclick="document.getElementById('dlg').close()">Annulla</button><button class="b pri" value="ok">Salva</button></div>`;
   f.onsubmit = async (e) => {
-    if (e.submitter?.value !== "ok") return;
     e.preventDefault();
     try { await onOk(new FormData(f)); dlg.close(); render(); } catch (err) { /* toast già mostrato */ }
   };
@@ -112,12 +112,16 @@ async function vPanoramica() {
 const kpi = (l, v, s, cls = "") => `<div class="kpi ${cls}"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="s">${esc(s || "")}</div></div>`;
 function apriCedolino(rif) { const [a, m] = rif.split("-"); S.anno = +a; S.mese = +m; S.tab = "cedolino"; render(); }
 
-function dlgPagamento(tipo, rif, importo) {
-  dialogo(`<h3>Registra ${tipo === "inps" ? "versamento contributi" : "pagamento"} – ${esc(rif)}</h3>
-    <div class="form"><label class="f">Data<input type="date" name="data" value="${S.meta.oggi}" required></label>
-    <label class="f">Importo (€)<input type="number" step="0.01" name="importo" value="${importo}" required></label>
-    <label class="f" style="grid-column:1/-1">Nota<input name="nota"></label></div>`,
-    (f) => post(L("pagamenti"), { tipo, riferimento: rif, data: f.get("data"), importo: +f.get("importo"), nota: f.get("nota") }));
+function dlgPagamento(tipo, rif, importo, voci = [], descrVoci = []) {
+  const elenco = descrVoci.length ? `<p class="small">Voci: ${descrVoci.map(esc).join(" · ")}</p>
+    <p class="small muted">Se l'importo è maggiore, la differenza salda le altre voci aperte del mese${S.set.usa_eccedenze ? " e poi i debiti più vecchi" : ""}.</p>` : "";
+  dialogo(`<h3>Registra ${tipo === "inps" ? "versamento contributi" : "pagamento"} – ${esc(rif)}</h3>${elenco}
+    <div class="form"><label class="f">Data pagamento<input type="date" name="data" value="${S.meta.oggi}" required></label>
+    <label class="f">Importo (€)<input type="number" step="0.01" name="importo" value="${(+importo).toFixed(2)}" required></label>
+    <label class="f">Riferimento bonifico / pagamento<input name="rif_bonifico" placeholder="es. CRO, TRN, contanti"></label>
+    <label class="f">Nota<input name="nota"></label></div>`,
+    (f) => post(L("pagamenti"), { tipo, riferimento: rif, data: f.get("data"), importo: +f.get("importo"),
+      rif_bonifico: f.get("rif_bonifico") || null, nota: f.get("nota") || null, voci: voci.length ? voci : null }));
 }
 
 // ------------------------------------------------------------- calendario
@@ -179,29 +183,57 @@ async function compila(sovrascrivi) {
 }
 
 // --------------------------------------------------------------- cedolino
+const STATO = { pagata: ["✓ pagata", "ok"], parziale: ["parziale", "warn"], da_pagare: ["da pagare", "bad"] };
+function fontiTesto(x) {
+  return (x.fonti || []).map((f) => `${eur(f.importo)} ${f.tipo === "rettifica" ? "rettifica" : "il " + dt(f.data)}${f.rif_bonifico ? " · " + esc(f.rif_bonifico) : ""}${f.eccedenza ? ` <i>(eccedenza di ${esc(f.mese)})</i>` : ""}`).join("; ");
+}
+function rigaVoce(x, ore, tariffa, lordo) {
+  const st = STATO[x.stato];
+  const sel = x.residuo > 0.004 ? `<input type="checkbox" class="selv" data-k="${esc(x.chiave)}" data-r="${x.residuo}" data-d="${esc(x.descrizione)}" onchange="aggSel()">` : "";
+  const extra = x.id ? ` <button class="b sm del" onclick="eliminaExtra(${x.id})">✕</button>` : "";
+  const fonti = x.fonti?.length ? `<div class="small muted">${fontiTesto(x)}</div>` : "";
+  return `<tr><td class="chk">${sel}</td><td>${esc(x.descrizione)}${extra}${fonti}</td><td class="n">${ore}</td><td class="n tar">${tariffa}</td>
+    <td class="n lor">${lordo}</td><td class="n">${x.netto != null ? eur(x.netto) : ""}</td>
+    <td class="n">${st ? `<span class="st ${st[1]}">${st[0]}${x.stato === "parziale" ? " " + eur(x.residuo) : ""}</span>` : ""}</td></tr>`;
+}
 async function vCedolino() {
   const c = await get(L(`cedolino?${ym()}`));
   let h = `<div class="row">${meseNav()}<span class="sp"></span>
     <button class="b" onclick="scarica(L('export/cedolino.pdf?${ym()}'))">⬇ PDF</button>
     <button class="b" onclick="scarica(L('export/cedolino.xlsx?${ym()}'))">⬇ Excel</button></div>`;
-  h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table class="ced noresp"><tr><th>Voce</th><th class="n">Ore</th><th class="n">Tariffa</th><th class="n">Importo</th></tr>`;
-  h += c.righe.map((r) => `<tr><td>${esc(r.descrizione)}</td><td class="n">${num(r.ore)}</td><td class="n">${r.tariffa ? eur(r.tariffa) : ""}</td><td class="n">${eur(r.importo)}</td></tr>`).join("");
-  if (!c.righe.length) h += `<tr><td colspan="4" class="muted">Nessuna ora registrata: compila il calendario.</td></tr>`;
-  h += `<tr class="tot"><td>Totale lordo</td><td></td><td></td><td class="n">${eur(c.lordo)}</td></tr>`;
-  if (c.trattenuta_inps) h += `<tr><td>Trattenuta contributi a carico lavoratrice <span class="muted small">(${num(c.ore_retribuite_inps)} ore)</span></td><td></td><td></td><td class="n">${eur(-c.trattenuta_inps)}</td></tr>`;
-  h += `<tr><td>Netto ore</td><td></td><td></td><td class="n">${eur(c.netto_ore)}</td></tr>`;
-  h += c.non_soggette.map((x) => `<tr><td>${esc(x.descrizione)} ${x.id ? `<button class="b sm del" onclick="eliminaExtra(${x.id})">✕</button>` : ""}</td><td></td><td></td><td class="n">${eur(x.importo)}</td></tr>`).join("");
-  h += `<tr class="tot"><td>NETTO DA PAGARE</td><td></td><td></td><td class="n">${eur(c.netto)}</td></tr>`;
-  h += `<tr><td>Già pagato</td><td></td><td></td><td class="n">${eur(c.pagato)}</td></tr>`;
-  h += `<tr class="tot"><td>Resta da pagare</td><td></td><td></td><td class="n" style="color:${c.da_pagare > 0.01 ? "var(--bad)" : "var(--ok)"}">${eur(c.da_pagare)}</td></tr></table>
-    <div class="row" style="margin-top:12px"><button class="b pri" onclick="dlgPagamento('stipendio','${c.riferimento}',${Math.max(c.da_pagare, 0)})">Registra pagamento</button>
+  h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table class="ced noresp">
+    <tr><th class="chk"></th><th>Voce</th><th class="n">Ore</th><th class="n tar">Tariffa</th><th class="n lor">Lordo</th><th class="n">Netto</th><th class="n">Stato</th></tr>`;
+  h += c.righe.map((r) => rigaVoce(r, num(r.ore), r.tariffa ? eur(r.tariffa) : "", eur(r.importo))).join("");
+  if (!c.righe.length) h += `<tr><td></td><td colspan="6" class="muted">Nessuna ora registrata: compila il calendario.</td></tr>`;
+  const tot = (lab, val, cls = "", stile = "") => `<tr class="${cls}"><td></td><td colspan="4">${lab}</td><td class="n" style="${stile}">${val}</td><td></td></tr>`;
+  h += tot("Totale lordo", eur(c.lordo), "tot");
+  if (c.trattenuta_inps) h += tot(`Trattenuta contributi a carico lavoratrice <span class="muted small">(${num(c.ore_retribuite_inps)} ore)</span>`, eur(-c.trattenuta_inps));
+  h += tot("Netto ore", eur(c.netto_ore));
+  h += c.non_soggette.map((x) => rigaVoce(x, "", "", "")).join("");
+  h += tot("NETTO DA PAGARE", eur(c.netto), "tot");
+  h += tot("Pagamenti registrati per il mese", eur(c.pagato));
+  if (c.credito > 0.004) h += tot(`Credito non ancora usato <span class="muted small">(pagato in più)</span>`, eur(-c.credito));
+  h += tot("Resta da pagare", eur(c.da_pagare), "tot", `color:${c.da_pagare > 0.01 ? "var(--bad)" : "var(--ok)"}`) + `</table>
+    <p class="small muted">Spunta le voci che hai pagato e premi "Paga voci selezionate": puoi indicare un importo diverso, la data e il riferimento del bonifico.</p>
+    <div class="row" style="margin-top:8px"><button class="b pri" id="btn-sel" disabled onclick="pagaSelezionate('${c.riferimento}')">Paga voci selezionate</button>
+    <button class="b" onclick="dlgPagamento('stipendio','${c.riferimento}',${Math.max(c.da_pagare, 0)})">Registra pagamento del mese</button>
     <button class="b" onclick="dlgExtra()">Aggiungi voce (anticipo TFR, rimborso…)</button>
     <span class="sp"></span><span class="muted small">Pagamento entro il ${dt(c.scadenza_pagamento)}</span></div></div>`;
   if (c.pagamenti.length) {
-    h += `<div class="card"><h3>Pagamenti registrati</h3><table><tr><th>Data</th><th class="n">Importo</th><th>Nota</th><th></th></tr>`;
-    h += c.pagamenti.map((p) => `<tr><td>${dt(p.data)}</td><td class="n">${eur(p.importo)}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`).join("") + `</table></div>`;
+    const descr = Object.fromEntries([...c.righe, ...c.non_soggette].map((x) => [x.chiave, x.descrizione]));
+    h += `<div class="card"><h3>Pagamenti registrati</h3><table><tr><th>Data</th><th class="n">Importo</th><th>Riferimento</th><th>Voci</th><th>Nota</th><th></th></tr>`;
+    h += c.pagamenti.map((p) => { const v = JSON.parse(p.voci || "[]"); return `<tr><td>${dt(p.data)}</td><td class="n">${eur(p.importo)}</td><td>${esc(p.rif_bonifico)}</td><td class="small">${v.length ? v.map((k) => esc(descr[k] || k)).join(", ") : "tutto il mese"}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`; }).join("") + `</table></div>`;
   }
   return h;
+}
+function selezionate() { return [...document.querySelectorAll(".selv:checked")]; }
+function aggSel() {
+  const s = selezionate(), tot = s.reduce((a, el) => a + +el.dataset.r, 0), b = $("#btn-sel");
+  b.disabled = !s.length; b.textContent = s.length ? `Paga voci selezionate (${eur(tot)})` : "Paga voci selezionate";
+}
+function pagaSelezionate(rif) {
+  const s = selezionate();
+  dlgPagamento("stipendio", rif, s.reduce((a, el) => a + +el.dataset.r, 0), s.map((el) => el.dataset.k), s.map((el) => el.dataset.d));
 }
 async function eliminaExtra(id) { if (confirm("Eliminare la voce?")) { await del(`extra/${id}`); render(); } }
 async function eliminaPag(id) { if (confirm("Eliminare il pagamento?")) { await del(`pagamenti/${id}`); render(); } }
@@ -263,8 +295,8 @@ async function vLavoratore() {
   h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgPaga()">Aggiungi paga / scatto</button></div>
     <p class="small muted">Ogni riga vale dalla data indicata. "Netto fisso" è facoltativo: se lo compili, la trattenuta diventa lordo − netto invece di quella calcolata dalle tabelle INPS.</p></div>`;
   const rett = await get(L("rettifiche"));
-  h += `<div class="card"><h3>Rettifiche manuali</h3><table><tr><th>Data</th><th>Tipo</th><th class="n">Valore</th><th>Nota</th><th></th></tr>`;
-  h += rett.map((r) => `<tr><td>${dt(r.data)}</td><td>${esc(TIPI_RETT[r.tipo] || r.tipo)}</td><td class="n">${num(r.valore)}</td><td>${esc(r.nota)}</td><td><button class="b sm del" onclick="delRiga('rettifiche',${r.id})">✕</button></td></tr>`).join("");
+  h += `<div class="card"><h3>Rettifiche manuali</h3><table><tr><th>Data</th><th>Tipo</th><th class="n">Valore</th><th>Pagato il</th><th>Riferimento</th><th>Nota</th><th></th></tr>`;
+  h += rett.map((r) => `<tr><td>${dt(r.data)}</td><td>${esc(TIPI_RETT[r.tipo] || r.tipo)}</td><td class="n">${num(r.valore)}</td><td>${dt(r.data_pagamento)}</td><td>${esc(r.rif_bonifico)}</td><td>${esc(r.nota)}</td><td><button class="b sm del" onclick="delRiga('rettifiche',${r.id})">✕</button></td></tr>`).join("");
   h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgRettifica()">Aggiungi rettifica</button></div>
     <p class="small muted">Per allineare saldi iniziali o correzioni. <b>Stipendio</b>: cambia il dovuto del mese della data (es. −20 se hai già dato 20 € fuori busta); compare nel cedolino come "Rettifica". <b>Tredicesima</b>: corregge la tredicesima dell'anno della data (e il TFR). Ferie, permessi e TFR: es. ferie concesse in più, TFR già liquidato fuori dall'app.</p></div>`;
   if (S.set.mod_multi) h += `<div class="row"><button class="b" onclick="S._nuovo=true;render()">+ Nuovo lavoratore</button><span class="sp"></span><button class="b del" onclick="eliminaLav()">Elimina questo lavoratore</button></div>`;
@@ -319,8 +351,11 @@ function dlgRettifica() {
     <label class="f">Data<input type="date" name="data" value="${S.meta.oggi}" required></label>
     <label class="f">Tipo<select name="tipo">${Object.entries(TIPI_RETT).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
     <label class="f">Valore<input type="number" step="0.01" name="valore" required></label>
-    <label class="f">Nota<input name="nota"></label></div>`,
-    (f) => post(L("rettifiche"), { data: f.get("data"), tipo: f.get("tipo"), valore: +f.get("valore"), nota: f.get("nota") }));
+    <label class="f">Nota<input name="nota"></label>
+    <label class="f">Data pagamento (facoltativa)<input type="date" name="data_pagamento"></label>
+    <label class="f">Riferimento bonifico / pagamento<input name="rif_bonifico" placeholder="es. CRO, TRN, contanti"></label></div>`,
+    (f) => post(L("rettifiche"), { data: f.get("data"), tipo: f.get("tipo"), valore: +f.get("valore"), nota: f.get("nota"),
+      data_pagamento: f.get("data_pagamento") || null, rif_bonifico: f.get("rif_bonifico") || null }));
 }
 
 // ----------------------------------------------------------- impostazioni
@@ -340,6 +375,7 @@ const REGOLE = [
   ["tredicesima_in_dicembre", "Tredicesima nel cedolino di dicembre", "Se spento, aggiungila a mano come voce."],
   ["festa_4_ottobre", "San Francesco (4 ottobre) festivo dal 2026", "Legge 151/2025."],
   ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
+  ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
   ["sospendi_maturazione_non_retribuito", "Le assenze non retribuite sospendono la maturazione", "Un mese con almeno metà orario non retribuito non matura ferie, tredicesima e festività."],
 ];
 const NOTIF = [["notif_stipendio", "Stipendio da pagare"], ["notif_tredicesima", "Tredicesima (dal 10 dicembre)"], ["notif_inps", "Scadenza contributi"], ["notif_ferie", "Ferie da smaltire (novembre)"]];

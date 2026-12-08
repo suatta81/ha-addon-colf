@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+- **Pagamento per singola voce**: nel cedolino ogni voce ha una casella; "Paga voci selezionate" registra il pagamento
+  delle sole voci scelte (anche con importo diverso). Ogni voce mostra lo stato: pagata, parziale, da pagare.
+- **Eccedenze**: quanto pagato in più salda le altre voci aperte del mese e poi i debiti più vecchi
+  (disattivabile in Impostazioni → Regole di calcolo); altrimenti resta come credito.
+- Pagamenti e rettifiche hanno i campi facoltativi **data pagamento** e **riferimento bonifico**.
+- PDF ed Excel del cedolino mostrano lo stato di ogni voce e l'elenco dei pagamenti.
+- Corretto: "Annulla" non chiudeva le finestre con campi obbligatori vuoti.
+
 ## 1.0.2
 - Interfaccia adatta a iPhone e iPad: tabelle come schede su telefono, cedolino compatto, schede di
   navigazione scorrevoli, calendario compatto, finestre dal basso, niente zoom automatico di iOS sui campi,

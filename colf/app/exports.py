@@ -1,5 +1,6 @@
 """Export Excel (openpyxl) e PDF (reportlab)."""
 import io
+import json
 from datetime import date
 
 from openpyxl import Workbook
@@ -8,7 +9,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from engine import MESI
 
@@ -26,6 +27,15 @@ def eur(x):
 
 def num(x):
     return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _stato(x):
+    st = x.get("stato")
+    if st == "pagata":
+        return "pagata"
+    if st == "parziale":
+        return f"resta {eur(x['residuo'])}"
+    return "da pagare" if st else ""
 
 
 def nome_lav(w):
@@ -63,13 +73,16 @@ def _tabella(ws, r, intest, righe, formati=None):
 
 def _foglio_cedolino(ws, calc, c):
     r = _intestazione(ws, calc, f"Prospetto paga – {c['titolo']}")
-    r = _tabella(ws, r, ["Voce", "Ore", "Tariffa", "Importo"],
-                 [[x["descrizione"], x["ore"], x["tariffa"], x["importo"]] for x in c["righe"]],
-                 [None, "0.00", EUR, EUR])
+    r = _tabella(ws, r, ["Voce", "Ore", "Tariffa", "Importo", "Netto", "Stato"],
+                 [[x["descrizione"], x.get("ore"), x.get("tariffa"), x["importo"], x.get("netto"), _stato(x)]
+                  for x in c["righe"] + c["non_soggette"]],
+                 [None, "0.00", EUR, EUR, EUR, None])
     riepilogo = [("Totale lordo", c["lordo"]), ("Trattenuta contributi a carico lavoratore", -c["trattenuta_inps"]),
                  ("Netto ore", c["netto_ore"])]
     riepilogo += [(x["descrizione"], x["importo"]) for x in c["non_soggette"]]
-    riepilogo += [("NETTO DA PAGARE", c["netto"]), ("Già pagato", c["pagato"]), ("Resta da pagare", c["da_pagare"])]
+    riepilogo += [(f"Pagamento {p.get('data') or ''} {p.get('rif_bonifico') or ''}".strip(), p["importo"] or 0)
+                  for p in c["pagamenti"]]
+    riepilogo += [("NETTO DA PAGARE", c["netto"]), ("Pagato per il mese", c["pagato"]), ("Resta da pagare", c["da_pagare"])]
     r += 1
     for k, v in riepilogo:
         ws.cell(r, 1, k).font = Font(bold=k.isupper())
@@ -85,7 +98,7 @@ def _foglio_cedolino(ws, calc, c):
                    g["voci"].get("permesso"), g["voci"].get("malattia"), g["voci"].get("non_retribuito"),
                    g["festivita"] or ""] for g in c["giorni"]],
                  ["DD/MM/YYYY", "0.00", "0.00", "0.00", "0.00", "0.00", None])
-    for col, wd in zip("ABCDEFG", [46, 12, 12, 14, 12, 12, 26]):
+    for col, wd in zip("ABCDEFG", [46, 12, 12, 14, 12, 14, 26]):
         ws.column_dimensions[col].width = wd
 
 
@@ -204,16 +217,27 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
     c = calc.cedolino(anno, mese)
     st = _stili()
     el = _intest_pdf(calc, f"Prospetto paga – {c['titolo']}", st)
-    righe = [["Voce", "Ore", "Tariffa", "Importo"]]
-    righe += [[x["descrizione"], num(x["ore"]), eur(x["tariffa"]) if x["tariffa"] else "", eur(x["importo"])]
-              for x in c["righe"]]
-    righe += [["Totale lordo", "", "", eur(c["lordo"])],
+    righe = [["Voce", "Ore", "Tariffa", "Importo", "Stato"]]
+    righe += [[x["descrizione"], num(x["ore"]), eur(x["tariffa"]) if x["tariffa"] else "", eur(x["importo"]),
+               _stato(x)] for x in c["righe"]]
+    righe += [["Totale lordo", "", "", eur(c["lordo"]), ""],
               ["Trattenuta contributi INPS/Cassa Colf a carico lavoratore", num(c["ore_retribuite_inps"]), "",
-               eur(-c["trattenuta_inps"])],
-              ["Netto ore", "", "", eur(c["netto_ore"])]]
-    righe += [[x["descrizione"], "", "", eur(x["importo"])] for x in c["non_soggette"]]
-    righe += [["NETTO DA CORRISPONDERE", "", "", eur(c["netto"])]]
-    el.append(_tab_pdf(righe, [100 * mm, 22 * mm, 25 * mm, 33 * mm], grassetto_ultime=1))
+               eur(-c["trattenuta_inps"]), ""],
+              ["Netto ore", "", "", eur(c["netto_ore"]), ""]]
+    righe += [[x["descrizione"], "", "", eur(x["importo"]), _stato(x)] for x in c["non_soggette"]]
+    righe += [["NETTO DA CORRISPONDERE", "", "", eur(c["netto"]), ""]]
+    el.append(_tab_pdf(righe, [88 * mm, 17 * mm, 22 * mm, 27 * mm, 26 * mm], grassetto_ultime=1))
+    if c["pagamenti"] or c["da_pagare"]:
+        el.append(Spacer(1, 4 * mm))
+        pg = [["Pagamento", "Riferimento", "Voci", "Importo"]]
+        descr = {x.get("chiave"): x["descrizione"] for x in c["righe"] + c["non_soggette"]}
+        for p in c["pagamenti"]:
+            v = json.loads(p.get("voci") or "[]")
+            pg.append([f"{date.fromisoformat(p['data']):%d/%m/%Y}" if p.get("data") else "", p.get("rif_bonifico") or "",
+                       Paragraph(", ".join(descr.get(k, k) for k in v) if v else "tutto il mese", _stili()["Normal"]),
+                       eur(p["importo"] or 0)])
+        pg.append(["Resta da pagare", "", "", eur(c["da_pagare"])])
+        el.append(_tab_pdf(pg, [25 * mm, 35 * mm, 90 * mm, 30 * mm], allinea_dx_da=3, grassetto_ultime=1))
     el.append(Spacer(1, 5 * mm))
     f = calc.ferie(date(anno, mese, 28))
     info = [["Situazione a fine mese", ""],
@@ -236,9 +260,9 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
                         [num(v[k]) if v.get(k) else "" for k in ("lavoro", "ferie", "permesso", "malattia",
                                                                   "non_retribuito")] + [g["festivita"] or ""])
         el.append(_tab_pdf(dett, [24 * mm, 18 * mm, 18 * mm, 20 * mm, 20 * mm, 20 * mm, 60 * mm]))
-    el += [Spacer(1, 14 * mm),
-           _tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"], ["\n\n", "\n\n"]],
-                    [90 * mm, 90 * mm])]
+    el += [Spacer(1, 6 * mm),
+           KeepTogether(_tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"], ["\n\n", "\n\n"]],
+                                 [90 * mm, 90 * mm]))]
     return _pdf(el)
 
 
@@ -276,6 +300,6 @@ def pdf_anno(calc, anno) -> bytes:
 
 def _pdf(elementi) -> bytes:
     buf = io.BytesIO()
-    SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=12 * mm,
-                      bottomMargin=12 * mm, title="Colf").build(elementi)
+    SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=10 * mm,
+                      bottomMargin=10 * mm, title="Colf").build(elementi)
     return buf.getvalue()
