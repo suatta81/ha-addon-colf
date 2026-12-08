@@ -55,3 +55,7 @@ JSON e ripristinarlo.
 
 I calcoli sono un supporto: per casi particolari (cessazione, malattie lunghe, maternità) verifica con un CAF
 o un consulente del lavoro.
+
+## Supporta il progetto
+
+Se l'add-on ti è utile puoi offrirmi un caffè: [paypal.me/suatta](https://www.paypal.com/paypalme/suatta) ☕

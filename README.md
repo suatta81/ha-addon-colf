@@ -6,6 +6,8 @@ sensori e notifiche in Home Assistant, export PDF ed Excel. Ogni funzione si att
 
 Documentazione d'uso: [colf/DOCS.md](colf/DOCS.md).
 
+[![Dona con PayPal](https://img.shields.io/badge/Dona-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/paypalme/suatta)
+
 ## Struttura
 
 ```
@@ -46,3 +48,7 @@ COLF_DATA=private/devdata .venv/bin/python colf/app/server.py   # http://localho
 ```bash
 .venv/bin/python tools/import_excel.py "Cedolino Busta Paga.xlsx" private/anagrafica.json > private/backup_storico.json
 ```
+
+## Supporta il progetto
+
+Se l'add-on ti è utile puoi offrirmi un caffè: [paypal.me/suatta](https://www.paypal.com/paypalme/suatta) ☕
