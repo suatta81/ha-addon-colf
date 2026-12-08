@@ -26,6 +26,7 @@ di Home Assistant (voce **Colf**).
 | Festività | 1/6 dell'orario settimanale per ogni festività nazionale e il patrono, anche se non è giorno di lavoro |
 | Festività lavorata | ore normali + maggiorazione 60% + festività |
 | Ferie | 26 giorni l'anno riproporzionati: ore settimanali × 26 / 6 l'anno, maturate mese per mese; si scalano i giorni segnati come Ferie |
+| Contributi INPS | Ore come l'INPS: orario settimanale × settimane (domenica-sabato) del trimestre, meno le ore non retribuite, più quelle pagate oltre l'orario (interruttore). Più la Cassa Colf se attiva |
 | Permessi retribuiti | Monte separato dalle ferie (visite mediche, art. 19): ore annue da Impostazioni, riproporzionate sotto le 30 ore settimanali (interruttore); non maturano mese per mese |
 | Tredicesima | paga oraria × ore settimanali × 52 / 12 × mesi maturati / 12, nel cedolino di dicembre |
 | Mese maturato | almeno 15 giorni di servizio e meno di metà orario non retribuito |

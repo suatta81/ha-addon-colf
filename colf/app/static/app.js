@@ -339,7 +339,7 @@ async function vAnno() {
   if (a.inps.length) {
     h += `<div class="card"><h3>Contributi trimestrali</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">Totale</th><th class="n">Lavoratrice</th><th class="n">Datore</th><th>Scadenza</th><th class="n">Versato</th><th></th></tr>`;
     h += a.inps.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.totale)}</td><td class="n">${eur(q.quota_lavoratore)}</td><td class="n">${eur(q.quota_datore)}</td><td>${dt(q.scadenza)}</td><td class="n">${eur(q.pagato)}</td><td>${q.ore && q.pagato < q.totale - 0.01 ? `<button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${(q.totale - q.pagato).toFixed(2)})">Segna versato</button>` : ""}</td></tr>`).join("");
-    h += `</table><p class="small muted">Ore da dichiarare nel bollettino: ore retribuite (lavoro, ferie, festività, permessi, malattia).</p></div>`;
+    h += `</table><p class="small muted">${s.inps_ore_settimane ? "Ore come le conta l'INPS: orario settimanale × settimane (domenica-sabato) del trimestre, meno le ore non retribuite, più quelle pagate oltre l'orario." : "Ore retribuite: lavoro, ferie, festività, permessi, malattia."}${s.mod_cassa_colf ? " Il totale comprende la Cassa Colf (codice F2): se nel bollettino non c'è, resta da versare." : ""}</p></div>`;
   }
   if (s.mod_festivita) {
     h += `<div class="card"><h3>Festività ${S.anno}</h3><table><tr><th>Data</th><th>Giorno</th><th>Festività</th><th>Stato</th></tr>`;
@@ -446,6 +446,7 @@ const REGOLE = [
   ["tredicesima_in_dicembre", "Tredicesima nel cedolino di dicembre", "Se spento, aggiungila a mano come voce."],
   ["festa_4_ottobre", "San Francesco (4 ottobre) festivo dal 2026", "Legge 151/2025."],
   ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
+  ["inps_ore_settimane", "Ore contributi come l'INPS (settimane da domenica a sabato)", "Ogni settimana conta l'orario del contratto (ferie e festività comprese), nel mese del suo sabato: è il conteggio degli avvisi pagoPA. Si tolgono le ore non retribuite e si aggiungono quelle pagate oltre l'orario. La trattenuta in busta segue le stesse ore. Se spento contano le ore effettivamente pagate, festività da 1/6 comprese."],
   ["precompila_calendario", "Calendario già compilato con l'orario contrattuale", "I giorni previsti dal contratto (es. il giovedì) risultano lavorati in automatico, fino alla fine del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resterà come lo lasci."],
   ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
   ["permessi_riproporziona", "Permessi riproporzionati sotto le 30 ore settimanali", "CCNL: le ore annue di permesso retribuito si riducono in proporzione all'orario (es. 5 ore a settimana: 12 × 5/30 = 2 ore l'anno). Se spento valgono le ore piene."],

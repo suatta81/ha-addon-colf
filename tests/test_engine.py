@@ -25,6 +25,7 @@ def store(tmp_path):
         s.insert("voci", {"lavoratore_id": lid, "data": g.isoformat(), "tipo": "lavoro", "ore": 5})
         g += timedelta(days=7)
     s.lid = lid
+    s.save_settings({"inps_ore_settimane": False})  # i test storici usano le ore effettivamente retribuite
     return s
 
 
@@ -334,3 +335,30 @@ def test_ferie_anno_e_permessi_separati(store):
     assert c.permessi(2025)["usati"] == 0
     store.save_settings({"permessi_riproporziona": False})
     assert calc(store).permessi(2026)["spettanti"] == 12
+
+
+def test_inps_ore_come_bollettino(store):
+    """Metodo INPS: orario settimanale × settimane (dom-sab) del trimestre, come gli avvisi pagoPA."""
+    store.save_settings({"inps_ore_settimane": True, "mod_cassa_colf": False})
+    c = calc(store)
+    q25 = {q["riferimento"]: q for q in c.inps_trimestri(2025)}
+    q26 = {q["riferimento"]: q for q in c.inps_trimestri(2026)}
+    assert q25["2025-Q1"]["ore"] == 25 and q25["2025-Q1"]["totale"] == pytest.approx(47.25)   # assunta sabato 1/3
+    assert q25["2025-Q4"]["ore"] == 65 and q25["2025-Q4"]["totale"] == pytest.approx(122.85)
+    for t in ("2026-Q1", "2026-Q2", "2026-Q3"):
+        assert q26[t]["ore"] == 65 and q26[t]["totale"] == pytest.approx(124.80)
+    # novembre 2026: 4 sabati = 20 ore INPS anche con la festività di Ognissanti pagata
+    n = c.cedolino(2026, 11)
+    assert n["ore_retribuite_inps"] == 20
+    assert n["trattenuta_inps"] == pytest.approx(20 * 0.48)
+    assert sum(x["netto"] for x in n["righe"]) == pytest.approx(n["netto_ore"], abs=0.001)
+
+
+def test_inps_settimane_assenza_e_ore_extra(store):
+    store.save_settings({"inps_ore_settimane": True})
+    store.set_voci_giorno(store.lid, "2026-10-01", {"non_retribuito": 5})           # settimana non pagata
+    store.set_voci_giorno(store.lid, "2026-10-06", {"lavoro": 3})                   # martedì in più
+    sett = dict(calc(store).ore_inps_settimane(2026, 10))
+    assert sett[date(2026, 10, 3)] == 0
+    assert sett[date(2026, 10, 10)] == 8
+    assert sett[date(2026, 10, 17)] == 5

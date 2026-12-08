@@ -191,6 +191,38 @@ class Calcolo:
             lav += self.s["cassa_colf"]["lavoratore"]
         return tot, lav
 
+    def ore_inps_settimane(self, anno, mese) -> list[tuple[date, float]]:
+        """Ore da versare all'INPS come le conta l'INPS: settimane da domenica a sabato, ciascuna nel mese
+        del suo sabato, con l'orario settimanale del contratto (ferie e festività comprese). Si tolgono le ore
+        non retribuite della settimana e si aggiungono le ore pagate oltre l'orario."""
+        sabati = [g for g in self.giorni_mese(anno, mese) if g.weekday() == 5]
+        ces = self.cessazione
+        if ces and (ces.year, ces.month) == (anno, mese):
+            sab_ces = ces + timedelta(days=(5 - ces.weekday()) % 7)
+            if sab_ces.month != mese:
+                sabati.append(sab_ces)
+        mal = self._malattia_pct() if self.s["mod_malattia"] else {}
+        out = []
+        for sab in sabati:
+            sett = [sab - timedelta(days=6 - i) for i in range(7)]
+            if not (self.in_servizio(sab) or (ces and ces in sett and self.in_servizio(ces))):
+                continue
+            pagate = non_pagate = 0.0
+            for x in sett:
+                if not self.in_servizio(x):
+                    continue
+                v = self.voci.get(x, {})
+                non_pagate += v.get("non_retribuito", 0)
+                pagate += v.get("lavoro", 0) + v.get("ferie", 0) + v.get("permesso", 0)
+                if v.get("malattia"):
+                    if self.s["mod_malattia"] and mal.get(x, 100) > 0:
+                        pagate += v["malattia"]
+                    else:
+                        non_pagate += v["malattia"]
+            base = self.ore_sett
+            out.append((sab, r2(max(0.0, base - non_pagate) + max(0.0, pagate - base))))
+        return out
+
     # --------------------------------------------------------------- cedolino
     def _cedolino_base(self, anno, mese) -> dict:
         """Cedolino senza lo stato dei pagamenti."""
@@ -206,7 +238,7 @@ class Calcolo:
         giorni = []
         mal = self._malattia_pct() if S["mod_malattia"] else {}
         magg = S["maggiorazione_festiva_pct"] / 100
-        acc = defaultdict(lambda: {"ore": 0.0, "importo": 0.0, "tariffa": None, "tratt": 0.0})
+        acc = defaultdict(lambda: {"ore": 0.0, "importo": 0.0, "tariffa": None, "tratt": 0.0, "inps": False})
 
         def add(codice, descr, ore, tariffa, importo, inps_ore):
             nonlocal ore_inps, trattenuta, contrib_tot
@@ -214,6 +246,7 @@ class Calcolo:
             acc[k]["ore"] += ore
             acc[k]["importo"] += importo
             acc[k]["tariffa"] = tariffa
+            acc[k]["inps"] = inps_ore
             if inps_ore:
                 ore_inps += ore
                 i_tot, i_lav = self.contributo_inps(anno, paga["paga_oraria"])
@@ -262,6 +295,26 @@ class Calcolo:
                 if ok or not S["sospendi_maturazione_non_retribuito"]:
                     of = self.ore_festivita()
                     add("FES", f"Festività retribuita – {nome_f} {g.day:02d}/{g.month:02d}", of, po, of * po, True)
+
+        soggetti = [a for a in acc.values() if a["inps"] and a["importo"] > 0.004]
+        if S.get("inps_ore_settimane", True) and (S["mod_inps"] or S["mod_cassa_colf"]):
+            # metodo INPS: ore per settimana (domenica-sabato) invece che ore effettivamente retribuite
+            ore_inps = trattenuta = contrib_tot = 0.0
+            solo_inps = [0.0, 0.0]
+            for sab, ore in (self.ore_inps_settimane(anno, mese) if soggetti else []):
+                pg = self.paga(min(sab, self.cessazione) if self.cessazione else sab)
+                i_tot, i_lav = self.contributo_inps(anno, pg["paga_oraria"])
+                c_tot, c_lav = self.contributo_orario(anno, pg["paga_oraria"])
+                if pg.get("netto_fisso"):
+                    c_lav = pg["paga_oraria"] - pg["netto_fisso"]
+                ore_inps += ore
+                solo_inps[0] += ore * i_tot
+                solo_inps[1] += ore * i_lav
+                trattenuta += ore * c_lav
+                contrib_tot += ore * c_tot
+            base = sum(a["importo"] for a in soggetti)
+            for a in acc.values():  # la trattenuta si ripartisce sulle voci in proporzione all'importo
+                a["tratt"] = trattenuta * a["importo"] / base if any(a is x for x in soggetti) else 0.0
 
         ordine = ["ORD", "FL", "MF", "FER", "FES", "PER", "MAL", "NR"]
         for (codice, descr, tariffa), a in sorted(acc.items(), key=lambda x: (ordine.index(x[0][0]), x[0][1])):

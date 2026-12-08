@@ -55,6 +55,7 @@ DEFAULT_SETTINGS = {
     "malattia_pct_primi3": 50,
     "giorno_pagamento": 5,                # stipendio entro il giorno N del mese successivo
     "usa_eccedenze": True,                # un pagamento in eccesso salda i debiti più vecchi
+    "inps_ore_settimane": True,           # ore INPS come l'INPS: orario settimanale × settimane (dom-sab) del mese
     "precompila_calendario": True,        # i giorni dell'orario contrattuale risultano già lavorati
 
     # Notifiche
@@ -74,7 +75,7 @@ DEFAULT_SETTINGS = {
         "2025": {"fasce": [[9.48, 1.68, 0.42], [11.54, 1.89, 0.48], [None, 2.30, 0.58]],
                  "oltre24": [1.22, 0.31], "nota": "circolare INPS n. 29 del 30/1/2025"},
         "2026": {"fasce": [[9.61, 1.70, 0.43], [11.70, 1.92, 0.48], [None, 2.34, 0.59]],
-                 "oltre24": [1.24, 0.31], "nota": "circolare INPS n. 9 del 3/2/2026"},
+                 "oltre24": [1.24, 0.31], "nota": "circolare INPS n. 9 del 3/2/2026 (1,92 confermato dagli avvisi pagoPA)"},
     },
     "cassa_colf": {"totale": 0.06, "lavoratore": 0.02},
     "limite_deduzione_inps": 1549.37,     # art. 10 c. 2 TUIR, rigo E23 del 730

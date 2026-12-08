@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+- **Contributi come l'INPS**: le ore si contano per settimana (domenica-sabato, nel mese del sabato) con l'orario
+  del contratto, ferie e festività comprese; si tolgono le ore non retribuite e si aggiungono quelle pagate oltre
+  l'orario. I totali trimestrali coincidono con gli avvisi pagoPA. La trattenuta in busta segue le stesse ore,
+  ripartita sulle voci. Interruttore in Impostazioni → Regole (spento = ore effettivamente retribuite).
+- Contributo 2026 fascia intermedia (1,92 €/h) confermato dagli avvisi pagoPA.
+
 ## 1.5.0
 - **Anno → Ferie**: riepilogo dell'anno (residuo al 1° gennaio, maturate, godute, residuo a fine anno o oggi,
   in ore e in giornate) e, mese per mese, i giorni di ferie segnati nel calendario.
