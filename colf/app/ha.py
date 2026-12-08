@@ -6,7 +6,7 @@ import re
 import threading
 import time
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from engine import MESI, Calcolo, precompila
 
@@ -131,6 +131,16 @@ def controlla_notifiche(store, oggi: date | None = None):
                         _una_volta(store, f"inps-{w['id']}-{q['riferimento']}", f"Contributi INPS {n} {q['riferimento']}",
                                    f"Da versare € {q['totale'] - q['pagato']:.2f} entro il "
                                    f"{date.fromisoformat(q['scadenza']):%d/%m/%Y} (Portale Pagamenti INPS).")
+        if s.get("notif_dichiarazione") and s.get("mod_report") and s.get("report_dichiarazione"):
+            try:
+                mm, gg = (int(x) for x in str(s.get("dichiarazione_promemoria") or "03-16").split("-"))
+                giorno = date(oggi.year, mm, gg)
+            except ValueError:
+                giorno = date(oggi.year, 3, 16)
+            if giorno <= oggi <= giorno + timedelta(days=30) and c.in_servizio_mese(oggi.year - 1, 12):
+                _una_volta(store, f"dich-{w['id']}-{oggi.year - 1}", f"Dichiarazione compensi {n} {oggi.year - 1}",
+                           f"Consegna a {n} la dichiarazione dei compensi {oggi.year - 1} (Colf → Report → "
+                           f"Dichiarazione annuale, PDF): le serve per la dichiarazione dei redditi.")
         if s["notif_ferie"] and oggi.month == 11:
             f = c.ferie()
             if f["residuo"] > f["ore_annue"] / 2:

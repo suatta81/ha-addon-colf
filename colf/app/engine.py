@@ -168,8 +168,8 @@ class Calcolo:
         scelto = scelto or anni[0]
         return tab[str(scelto)], scelto
 
-    def contributo_orario(self, anno, paga_oraria):
-        """(totale, quota lavoratore) per ora, INPS + Cassa Colf secondo i moduli attivi."""
+    def contributo_inps(self, anno, paga_oraria):
+        """(totale, quota lavoratore) per ora, solo INPS (senza Cassa Colf)."""
         tot = lav = 0.0
         if self.s["mod_inps"]:
             t, _ = self.tabella_inps(anno)
@@ -181,6 +181,11 @@ class Calcolo:
                     if lim is None or effettiva <= lim:
                         tot, lav = c_tot, c_lav
                         break
+        return tot, lav
+
+    def contributo_orario(self, anno, paga_oraria):
+        """(totale, quota lavoratore) per ora, INPS + Cassa Colf secondo i moduli attivi."""
+        tot, lav = self.contributo_inps(anno, paga_oraria)
         if self.s["mod_cassa_colf"]:
             tot += self.s["cassa_colf"]["totale"]
             lav += self.s["cassa_colf"]["lavoratore"]
@@ -197,6 +202,7 @@ class Calcolo:
         ore_inps = 0.0
         trattenuta = 0.0
         contrib_tot = 0.0
+        solo_inps = [0.0, 0.0]   # solo INPS da tabella (totale, lavoratore): per 730 e dichiarazione
         giorni = []
         mal = self._malattia_pct() if S["mod_malattia"] else {}
         magg = S["maggiorazione_festiva_pct"] / 100
@@ -210,6 +216,9 @@ class Calcolo:
             acc[k]["tariffa"] = tariffa
             if inps_ore:
                 ore_inps += ore
+                i_tot, i_lav = self.contributo_inps(anno, paga["paga_oraria"])
+                solo_inps[0] += ore * i_tot
+                solo_inps[1] += ore * i_lav
                 c_tot, c_lav = self.contributo_orario(anno, paga["paga_oraria"])
                 if paga.get("netto_fisso"):
                     c_lav = paga["paga_oraria"] - paga["netto_fisso"]
@@ -301,6 +310,7 @@ class Calcolo:
             "ore_lavorate": r2(sum(x["ore"] for x in righe if x["codice"] in ("ORD", "FL"))),
             "ore_retribuite_inps": r2(ore_inps),
             "lordo": lordo, "trattenuta_inps": trattenuta, "contributi_totali": r2(contrib_tot),
+            "inps_totale": r2(solo_inps[0]), "inps_lavoratore": r2(solo_inps[1]),
             "netto_ore": netto_ore, "netto": netto, "pagato": pagato, "da_pagare": r2(netto - pagato),
             "scadenza_pagamento": self._scadenza_stipendio(anno, mese).isoformat(),
             "pagamenti": [p for p in self.pagamenti if p["tipo"] == "stipendio" and p["riferimento"] == rif],
@@ -483,7 +493,7 @@ class Calcolo:
     def inps_trimestri(self, anno) -> list[dict]:
         out = []
         for q in range(1, 5):
-            ore = tot = lav = 0.0
+            ore = tot = lav = i_tot = i_lav = 0.0
             mesi = []
             for m in range(3 * q - 2, 3 * q + 1):
                 if date(anno, m, 1) > self.oggi.replace(day=1) + timedelta(days=31) or not self.in_servizio_mese(anno, m):
@@ -492,11 +502,16 @@ class Calcolo:
                 ore += c["ore_retribuite_inps"]
                 tot += c["contributi_totali"]
                 lav += c["trattenuta_inps"]
+                i_tot += c["inps_totale"]
+                i_lav += c["inps_lavoratore"]
                 mesi.append(m)
             scad = date(anno + 1, 1, 10) if q == 4 else date(anno, 3 * q + 1, 10)
             rif = f"{anno}-Q{q}"
             pagato = r2(sum(p["importo"] or 0 for p in self.pagamenti if p["tipo"] == "inps" and p["riferimento"] == rif))
-            out.append({"trimestre": q, "riferimento": rif, "mesi": mesi, "ore": r2(ore), "totale": r2(tot),
+            cc = self.s["cassa_colf"] if self.s["mod_cassa_colf"] else {"totale": 0, "lavoratore": 0}
+            out.append({"cassa_colf_totale": r2(ore * cc["totale"]), "cassa_colf_lavoratore": r2(ore * cc["lavoratore"]),
+                        "inps_totale": r2(i_tot), "inps_lavoratore": r2(i_lav), "inps_datore": r2(i_tot - i_lav),
+                        "trimestre": q, "riferimento": rif, "mesi": mesi, "ore": r2(ore), "totale": r2(tot),
                         "quota_lavoratore": r2(lav), "quota_datore": r2(tot - lav), "scadenza": scad.isoformat(),
                         "pagato": pagato, "chiuso": bool(mesi) and date(anno, 3 * q, 28) < self.oggi})
         return out

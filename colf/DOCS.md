@@ -34,6 +34,29 @@ di Home Assistant (voce **Colf**).
 
 Le tabelle INPS vanno aggiornate ogni anno dalla circolare di gennaio/febbraio (Impostazioni → "Aggiungi anno").
 
+## Report
+
+La scheda **Report** (attivabile in Impostazioni → Funzioni) calcola un report su un periodo a scelta. Ci sono
+scorciatoie per mese corrente, quest'anno, anno scorso, ultimi 12 mesi e dall'assunzione. Ogni report si scarica in
+**Excel**, **CSV** (separatore `;`, si apre direttamente in Excel italiano) o **PDF**. Ogni report si può disattivare
+singolarmente in Impostazioni → Report disponibili.
+
+| Report | Cosa mostra | Viste |
+|---|---|---|
+| **Debiti** | Voci ancora da pagare (residuo, scadenza, giorni di ritardo) e contributi INPS non versati | per voce, per mese, per tipo di voce |
+| **Versamenti** | Pagamenti e rettifiche pagate nel periodo, con riferimento del bonifico e voci saldate | ogni versamento, per mese, per tipo |
+| **Estratto conto** | Ogni cedolino addebitato alla sua scadenza, ogni pagamento accreditato, saldo progressivo | movimenti, per mese |
+| **Presenze** | Ore lavorate, in festività, ferie, permessi, malattia, non retribuite, festività pagate | per mese, per giorno |
+| **Contributi INPS versati** | Contributi pagati nell'anno (criterio di cassa) e quota deducibile nel 730 | per anno, ogni versamento |
+| **Dichiarazione annuale dei compensi** | Riepilogo annuo da consegnare alla lavoratrice | per anno |
+
+Il report **Contributi INPS versati** usa il limite di deduzione impostabile in Impostazioni → Report disponibili
+(predefinito 1.549,37 €). Con le notifiche attive, dal 16 marzo (data modificabile) arriva il promemoria per consegnare
+la dichiarazione dei compensi dell'anno precedente.
+
+Su iPhone e iPad i download aprono una finestra con **Condividi / Salva su File**, **Scarica**, **Anteprima** e
+**Chiudi**: l'app non viene mai sostituita dal file.
+
 ## Pagamenti
 
 Nel **Cedolino** puoi:

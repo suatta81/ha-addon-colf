@@ -34,6 +34,13 @@ DEFAULT_SETTINGS = {
     "mod_multi": False,             # più lavoratori
     "mod_notifiche": True,
     "mod_sensori": True,            # sensori in Home Assistant
+    "mod_report": True,             # scheda Report
+    "report_debiti": True,
+    "report_versamenti": True,
+    "report_estratto": True,
+    "report_presenze": True,
+    "report_contributi": True,
+    "report_dichiarazione": True,
 
     # Regole di calcolo
     "tredicesima_in_dicembre": True,      # aggiunge la tredicesima nel cedolino di dicembre
@@ -55,18 +62,21 @@ DEFAULT_SETTINGS = {
     "notif_stipendio": True,
     "notif_tredicesima": True,
     "notif_inps": True,
+    "notif_dichiarazione": True,          # promemoria dichiarazione compensi da consegnare alla lavoratrice
+    "dichiarazione_promemoria": "03-16",  # MM-GG
     "notif_ferie": True,
     "inps_giorni_preavviso": 5,
 
     # Tabelle INPS lavoro domestico, tempo indeterminato, con CUAF.
     # fasce: [limite retribuzione oraria effettiva (None = oltre), contributo totale, quota lavoratore]
     "inps_tabelle": {
-        "2025": {"fasce": [[9.40, 1.69, 0.42], [11.44, 1.91, 0.48], [None, 2.33, 0.58]],
-                 "oltre24": [1.23, 0.31], "nota": "da verificare (circolare INPS 2025)"},
+        "2025": {"fasce": [[9.48, 1.68, 0.42], [11.54, 1.89, 0.48], [None, 2.30, 0.58]],
+                 "oltre24": [1.22, 0.31], "nota": "circolare INPS n. 29 del 30/1/2025"},
         "2026": {"fasce": [[9.61, 1.70, 0.43], [11.70, 1.92, 0.48], [None, 2.34, 0.59]],
                  "oltre24": [1.24, 0.31], "nota": "circolare INPS n. 9 del 3/2/2026"},
     },
     "cassa_colf": {"totale": 0.06, "lavoratore": 0.02},
+    "limite_deduzione_inps": 1549.37,     # art. 10 c. 2 TUIR, rigo E23 del 730
 
     # Rivalutazione TFR: inflazione ISTAT (FOI) dicembre/dicembre in %, per anno
     "istat_tfr": {},

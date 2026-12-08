@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0
+- **Nuova scheda Report** su un periodo a scelta, con scorciatoie (mese, anno, anno scorso, 12 mesi,
+  dall'assunzione) e download in **Excel, CSV o PDF**:
+  - **Debiti**: voci da pagare con scadenza e giorni di ritardo, contributi INPS non versati (per voce, mese o tipo);
+  - **Versamenti**: pagamenti e rettifiche pagate, con riferimento bonifico e voci saldate;
+  - **Estratto conto**: cedolini e pagamenti in ordine di data con saldo progressivo;
+  - **Presenze**: ore lavorate, ferie, permessi, malattia, assenze (per mese o per giorno);
+  - **Contributi INPS versati**: criterio di cassa, quota deducibile nel 730 (rigo E23, max 1.549,37 €),
+    Cassa Colf esclusa;
+  - **Dichiarazione annuale dei compensi** da consegnare alla lavoratrice (CCNL art. 34), con firme.
+- Ogni report si attiva o disattiva in Impostazioni; promemoria per la consegna della dichiarazione (16 marzo).
+- Contributi: la quota INPS è ora separata dalla Cassa Colf nei trimestri.
+- **Download su iPhone e iPad**: i file non si aprono più al posto dell'app (da cui non si poteva tornare
+  indietro). Compare una finestra con Condividi / Salva su File, Scarica, Anteprima (con pulsante Indietro) e Chiudi.
+- **PDF leggibili su iOS**: i font sono ora incorporati nei PDF (DejaVu nell'add-on); prima iOS sostituiva il
+  carattere e il testo si sovrapponeva. I testi lunghi nelle tabelle vanno a capo.
+- **Corretta la tabella INPS 2025** (circolare n. 29/2025): prima riportava i valori del 2024. Cambia di
+  pochi centesimi l'ora il contributo totale del 2025; la quota della lavoratrice resta uguale.
+
 ## 1.3.0
 - **Calendario già compilato**: i giorni dell'orario contrattuale risultano lavorati in automatico, fino alla fine
   del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resta come lo lasci e non viene ricompilato.

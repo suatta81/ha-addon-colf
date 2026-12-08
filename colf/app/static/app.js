@@ -29,7 +29,50 @@ function navMese(d) { S.mese += d; if (S.mese < 1) { S.mese = 12; S.anno--; } if
 function meseNav() {
   return `<button class="b" onclick="navMese(-1)">‹</button><b style="min-width:130px;text-align:center">${S.meta.mesi[S.mese]} ${S.anno}</b><button class="b" onclick="navMese(1)">›</button>`;
 }
-function scarica(url) { window.location.href = "api/" + url; }
+// Download senza mai lasciare la pagina: nell'app Home Assistant (iPhone/iPad) aprire il file al posto
+// dell'interfaccia non lascia modo di tornare indietro. Su telefono e tablet il file si scarica in memoria e
+// si offre Condividi/Salva (foglio di condivisione di iOS), Scarica, Anteprima con pulsante Indietro.
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;
+async function scarica(url) {
+  if (!TOUCH) {
+    const a = document.createElement("a");
+    a.href = "api/" + url; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+    return;
+  }
+  toast("Preparo il file…");
+  let r;
+  try { r = await fetch("api/" + url); } catch (e) { toast("Errore di rete"); return; }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); toast("Errore: " + (j.errore || r.status)); return; }
+  const blob = await r.blob();
+  const nome = (/filename="?([^";]+)"?/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || "colf";
+  const file = new File([blob], nome, { type: blob.type });
+  const link = URL.createObjectURL(blob);
+  const condividi = navigator.canShare && navigator.canShare({ files: [file] });
+  const pdf = blob.type.includes("pdf");
+  const dlg = $("#dlg"), f = $("#dlg-form");
+  f.onsubmit = (e) => e.preventDefault();
+  f.innerHTML = `<h3>File pronto</h3><p class="small muted" style="word-break:break-all">${esc(nome)}</p>
+    <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+    ${condividi ? `<button type="button" class="b dlp" id="dl-share">Condividi / Salva su File</button>` : ""}
+    <a class="b ${condividi ? "" : "dlp"}" href="${link}" download="${esc(nome)}" style="text-align:center">Scarica</a>
+    ${pdf ? `<button type="button" class="b" id="dl-view">Anteprima</button>` : ""}
+    <button type="button" class="b" id="dl-close">Chiudi</button></div>`;
+  const chiudi = () => { dlg.close(); setTimeout(() => URL.revokeObjectURL(link), 60000); };
+  $("#dl-close").onclick = chiudi;
+  if (condividi) $("#dl-share").onclick = async () => {
+    try { await navigator.share({ files: [file], title: nome }); chiudi(); } catch (e) { if (e.name !== "AbortError") toast("Condivisione non riuscita"); }
+  };
+  if (pdf) $("#dl-view").onclick = () => { dlg.close(); anteprima(link, nome); };
+  dlg.showModal();
+}
+function anteprima(link, nome) {
+  const v = document.createElement("div");
+  v.id = "anteprima";
+  v.innerHTML = `<div class="barra"><button class="b" id="ant-back">‹ Indietro</button><span class="small">${esc(nome)}</span></div>
+    <iframe src="${link}" title="${esc(nome)}"></iframe>`;
+  document.body.appendChild(v);
+  $("#ant-back").onclick = () => v.remove();
+}
 
 // ---------------------------------------------------------------- dialoghi
 function dialogo(html, onOk) {
@@ -65,6 +108,8 @@ async function ricarica() {
   if (!S.lavoratori.find((w) => w.id === S.lid)) S.lid = S.lavoratori[0]?.id ?? null;
   const sel = $("#sel-lavoratore");
   sel.hidden = !S.set.mod_multi || S.lavoratori.length < 2;
+  $('#tabs [data-tab="report"]').hidden = !S.set.mod_report;
+  if (!S.set.mod_report && S.tab === "report") S.tab = "panoramica";
   sel.innerHTML = S.lavoratori.map((w) => `<option value="${w.id}" ${w.id === S.lid ? "selected" : ""}>${esc(w.nome)} ${esc(w.cognome)}</option>`).join("");
 }
 
@@ -376,6 +421,7 @@ const MODULI = [
   ["mod_malattia", "Malattia", "Giorni a carico del datore: 50% i primi 3, poi 100%, con tetto annuo per anzianità."],
   ["mod_permessi", "Permessi retribuiti", "Monte ore annuo di permessi pagati."],
   ["mod_multi", "Più lavoratori", "Gestisci più colf/badanti con un selettore in alto."],
+  ["mod_report", "Report", "Scheda Report: debiti, versamenti, estratto conto, presenze, contributi e dichiarazione annuale su un periodo a scelta, in Excel, CSV o PDF."],
   ["mod_sensori", "Sensori in Home Assistant", "Crea sensori come ferie residue, arretrati, TFR, prossimo INPS."],
   ["mod_notifiche", "Notifiche", "Promemoria per stipendio, tredicesima, contributi e ferie."],
 ];
@@ -387,7 +433,7 @@ const REGOLE = [
   ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
   ["sospendi_maturazione_non_retribuito", "Le assenze non retribuite sospendono la maturazione", "Un mese con almeno metà orario non retribuito non matura ferie, tredicesima e festività."],
 ];
-const NOTIF = [["notif_stipendio", "Stipendio da pagare"], ["notif_tredicesima", "Tredicesima (dal 10 dicembre)"], ["notif_inps", "Scadenza contributi"], ["notif_ferie", "Ferie da smaltire (novembre)"]];
+const NOTIF = [["notif_stipendio", "Stipendio da pagare"], ["notif_tredicesima", "Tredicesima (dal 10 dicembre)"], ["notif_inps", "Scadenza contributi"], ["notif_ferie", "Ferie da smaltire (novembre)"], ["notif_dichiarazione", "Dichiarazione compensi da consegnare (con il report attivo)"]];
 
 async function vImpostazioni() {
   const s = S.set;
@@ -400,6 +446,9 @@ async function vImpostazioni() {
     ${inp("permessi_ore_annue", "Ore permessi retribuiti/anno", "number", 'step="0.5"')}${inp("malattia_pct_primi3", "Malattia: % primi 3 giorni", "number")}
     ${inp("giorno_pagamento", "Stipendio entro il giorno", "number", 'min="1" max="28"')}</div>
     <p class="small muted">Malattia pagata per anno: ${s.malattia_giorni.map(([m, g]) => m ? `fino a ${m} mesi di anzianità ${g} giorni` : `oltre ${g} giorni`).join(", ")}.</p></div>`;
+  if (s.mod_report) h += `<div class="card"><h3>Report disponibili</h3>${Object.entries(REPORT).map(([k, [t, d]]) => sw([`report_${k}`, t, d])).join("")}
+    <div class="form" style="margin-top:10px">${inp("limite_deduzione_inps", "Limite deduzione contributi 730 (€)", "number", 'step="0.01"')}
+    ${inp("dichiarazione_promemoria", "Promemoria dichiarazione compensi (MM-GG)", "text", 'placeholder="03-16" pattern="\\d{2}-\\d{2}"')}</div></div>`;
   if (s.mod_notifiche) {
     h += `<div class="card"><h3>Notifiche</h3>${NOTIF.map(([k, t]) => sw([k, t])).join("")}<div class="form" style="margin-top:10px">
       ${inp("notify_service", "Servizio notifiche (es. notify.mobile_app_iphone)", "text", 'placeholder="vuoto = notifica in HA"')}
@@ -446,5 +495,69 @@ async function ripristina(file) {
   toast(`Ripristinato (${r.lavoratori} lavoratori)`); S.lid = null; await ricarica(); S.tab = "panoramica"; render();
 }
 
-const VISTE = { panoramica: vPanoramica, calendario: vCalendario, cedolino: vCedolino, anno: vAnno, lavoratore: vLavoratore, impostazioni: vImpostazioni };
+// ----------------------------------------------------------------- report
+const REPORT = {
+  debiti: ["Debiti", "Voci ancora da pagare alla lavoratrice e contributi INPS da versare.", [["dettaglio", "Per voce"], ["mese", "Per mese"], ["categoria", "Per tipo di voce"]]],
+  versamenti: ["Versamenti", "Pagamenti e bonifici registrati, con le voci che hanno saldato.", [["dettaglio", "Ogni versamento"], ["mese", "Per mese"], ["categoria", "Per tipo"]]],
+  estratto: ["Estratto conto", "Cedolini maturati e pagamenti in ordine di data, con il saldo progressivo.", [["dettaglio", "Movimenti"], ["mese", "Per mese"]]],
+  presenze: ["Presenze", "Ore lavorate, ferie, permessi, malattia e assenze.", [["mese", "Per mese"], ["dettaglio", "Per giorno"]]],
+  contributi: ["Contributi INPS versati", "Contributi pagati nell'anno, con la quota deducibile per il 730.", [["anno", "Per anno di pagamento"], ["dettaglio", "Ogni versamento"]]],
+  dichiarazione: ["Dichiarazione annuale dei compensi", "Riepilogo annuo da consegnare alla lavoratrice per la sua dichiarazione dei redditi.", [["anno", "Per anno"]]],
+};
+function fmtCella(v, f) {
+  if (v === null || v === undefined || v === "") return "";
+  if (f === "eur") return eur(v);
+  if (f === "num") return num(v);
+  if (f === "data") return dt(v);
+  return esc(v);
+}
+function periodoRapido(k) {
+  const o = new Date(S.meta.oggi + "T12:00"), y = o.getFullYear(), iso = (d) => d.toISOString().slice(0, 10);
+  const R = S.rep, w = S.lavoratori.find((x) => x.id === S.lid);
+  if (k === "mese") { R.dal = `${S.meta.oggi.slice(0, 7)}-01`; R.al = S.meta.oggi; }
+  if (k === "anno") { R.dal = `${y}-01-01`; R.al = `${y}-12-31`; }
+  if (k === "annoprec") { R.dal = `${y - 1}-01-01`; R.al = `${y - 1}-12-31`; }
+  if (k === "12m") { const d = new Date(o); d.setFullYear(y - 1); d.setDate(d.getDate() + 1); R.dal = iso(d); R.al = S.meta.oggi; }
+  if (k === "tutto") { R.dal = w?.data_assunzione || `${y}-01-01`; R.al = S.meta.oggi; }
+  render();
+}
+function repQuery(fmt) {
+  const R = S.rep;
+  return L(`report/${R.tipo}?dal=${R.dal}&al=${R.al}&raggruppa=${R.raggruppa}${fmt ? `&formato=${fmt}` : ""}`);
+}
+async function vReport() {
+  const attivi = Object.keys(REPORT).filter((k) => S.set[`report_${k}`]);
+  if (!attivi.length) return `<div class="avviso">Nessun report attivo: abilitali in Impostazioni → Report.</div>`;
+  if (!S.rep) { const w = S.lavoratori.find((x) => x.id === S.lid); S.rep = { tipo: attivi[0], dal: w?.data_assunzione || `${S.anno}-01-01`, al: S.meta.oggi, raggruppa: REPORT[attivi[0]][2][0][0] }; }
+  const R = S.rep;
+  if (!attivi.includes(R.tipo)) R.tipo = attivi[0];
+  const gruppi = REPORT[R.tipo][2];
+  if (!gruppi.some(([k]) => k === R.raggruppa)) R.raggruppa = gruppi[0][0];
+  let h = `<div class="card"><div class="form">
+    <label class="f">Report<select onchange="S.rep.tipo=this.value;render()">${attivi.map((k) => `<option value="${k}" ${k === R.tipo ? "selected" : ""}>${REPORT[k][0]}</option>`).join("")}</select></label>
+    <label class="f">Dal<input type="date" value="${R.dal}" onchange="S.rep.dal=this.value;render()"></label>
+    <label class="f">Al<input type="date" value="${R.al}" onchange="S.rep.al=this.value;render()"></label>
+    ${gruppi.length > 1 ? `<label class="f">Mostra<select onchange="S.rep.raggruppa=this.value;render()">${gruppi.map(([k, t]) => `<option value="${k}" ${k === R.raggruppa ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+    </div><div class="row" style="margin-top:10px">
+    ${[["mese", "Mese corrente"], ["anno", "Quest'anno"], ["annoprec", "Anno scorso"], ["12m", "Ultimi 12 mesi"], ["tutto", "Dall'assunzione"]].map(([k, t]) => `<button class="b sm" onclick="periodoRapido('${k}')">${t}</button>`).join("")}
+    </div><p class="small muted" style="margin:6px 0 0">${REPORT[R.tipo][1]}</p>
+    <div class="row" style="margin:10px 0 0"><span class="sp"></span>
+    <button class="b" onclick="scarica(repQuery('xlsx'))">⬇ Excel</button><button class="b" onclick="scarica(repQuery('csv'))">⬇ CSV</button><button class="b" onclick="scarica(repQuery('pdf'))">⬇ PDF</button></div></div>`;
+  const rep = await get(repQuery());
+  h += `<h2>${esc(rep.titolo)} <span class="small muted">${esc(rep.periodo)}</span></h2>`;
+  if (rep.sintesi.length) h += `<div class="grid">${rep.sintesi.map(([l, v, f]) => kpi(l, fmtCella(v, f) || (f === "eur" ? eur(0) : "0"))).join("")}</div>`;
+  for (const t of rep.tabelle) {
+    const dx = (f) => ["eur", "num", "int"].includes(f) ? ' class="n"' : "";
+    h += `<div class="card"><h3>${esc(t.titolo)}</h3>`;
+    if (!t.righe.length) { h += `<p class="muted">Nessun dato nel periodo.</p></div>`; continue; }
+    h += `<div class="tscroll"><table><tr>${t.colonne.map(([, e, f]) => `<th${dx(f)}>${esc(e)}</th>`).join("")}</tr>`;
+    h += t.righe.map((x) => `<tr>${t.colonne.map(([k, , f]) => `<td${dx(f)}>${fmtCella(x[k], f)}</td>`).join("")}</tr>`).join("");
+    if (t.totali) h += `<tr class="tot">${t.colonne.map(([k, , f], i) => `<td${dx(f)}${i === 0 ? "" : ` data-label="${esc(t.colonne[i][1])}"`}>${i === 0 ? "Totale" : k in t.totali ? fmtCella(t.totali[k], f) : ""}</td>`).join("")}</tr>`;
+    h += `</table></div></div>`;
+  }
+  if (rep.note.length) h += rep.note.map((n) => `<p class="small muted">${esc(n)}</p>`).join("");
+  return h;
+}
+
+const VISTE = { panoramica: vPanoramica, calendario: vCalendario, cedolino: vCedolino, anno: vAnno, report: vReport, lavoratore: vLavoratore, impostazioni: vImpostazioni };
 init();

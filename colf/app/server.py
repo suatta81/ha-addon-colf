@@ -8,6 +8,7 @@ from datetime import date
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import exports
+import report
 import ha
 from defaults import DEFAULT_SETTINGS, TIPI_EXTRA, TIPI_VOCE
 from engine import MESI, Calcolo, precompila
@@ -292,6 +293,35 @@ def export(lid, cosa, fmt):
     if fmt == "pdf":
         return _file(exports.pdf_anno(c, a), base + ".pdf", "application/pdf")
     return _file(exports.xlsx_anno(c, a), base + ".xlsx", XLSX)
+
+
+# ----------------------------------------------------------------- report
+@app.get("/api/lavoratori/<int:lid>/report/<tipo>")
+def get_report(lid, tipo):
+    s = store.settings()
+    if not s.get("mod_report") or not s.get(f"report_{tipo}", False):
+        return jsonify({"errore": "report non attivo (Impostazioni → Funzioni)"}), 404
+    c = calc(lid)
+    try:
+        dal = date.fromisoformat(request.args.get("dal") or c.assunzione.isoformat())
+        al = date.fromisoformat(request.args.get("al") or oggi().isoformat())
+    except ValueError:
+        return jsonify({"errore": "data non valida"}), 400
+    if al < dal:
+        dal, al = al, dal
+    rep = report.genera(c, tipo, dal, al, request.args.get("raggruppa") or None)
+    fmt = request.args.get("formato")
+    if not fmt:
+        return jsonify(rep)
+    if fmt not in ("xlsx", "csv", "pdf"):
+        return jsonify({"errore": "formato non supportato"}), 400
+    nome = (c.w.get("cognome") or "colf").replace(" ", "_")
+    base = f"{rep['titolo'].replace(' ', '_')}_{nome}_{dal.isoformat()}_{al.isoformat()}"
+    if fmt == "pdf":
+        return _file(exports.pdf_report(c, rep), base + ".pdf", "application/pdf")
+    if fmt == "csv":
+        return _file(exports.csv_report(rep), base + ".csv", "text/csv")
+    return _file(exports.xlsx_report(c, rep), base + ".xlsx", XLSX)
 
 
 # ----------------------------------------------------------------- backup

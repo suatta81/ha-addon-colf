@@ -1,6 +1,7 @@
 """Export Excel (openpyxl) e PDF (reportlab)."""
 import io
 import json
+from collections import defaultdict
 from datetime import date
 
 from openpyxl import Workbook
@@ -12,6 +13,40 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from engine import MESI
+
+
+def _font_incorporati():
+    """Incorpora un font TrueType al posto di Helvetica (che nei PDF non è incorporato).
+
+    Senza font incorporati iOS (app Home Assistant, Anteprima) sostituisce il carattere con uno di larghezze
+    diverse e il testo si sovrappone. Registrando il TTF con i nomi standard vale per tutti gli stili e le tabelle.
+    """
+    import os
+
+    import reportlab
+    from reportlab.lib.fonts import addMapping
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    vera = os.path.join(os.path.dirname(reportlab.__file__), "fonts")
+    candidati = [  # DejaVu (pacchetto font-dejavu nell'add-on), poi Vera incluso in reportlab
+        ("/usr/share/fonts/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf",
+         "DejaVuSans-BoldOblique.ttf"),
+        (vera, "Vera.ttf", "VeraBd.ttf", "VeraIt.ttf", "VeraBI.ttf"),
+    ]
+    for cartella, *files in candidati:
+        percorsi = [os.path.join(cartella, f) for f in files]
+        if all(os.path.exists(p) for p in percorsi):
+            nomi = ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"]
+            for nome, p in zip(nomi, percorsi):
+                pdfmetrics.registerFont(TTFont(nome, p))
+            for (b, i), nome in zip([(0, 0), (1, 0), (0, 1), (1, 1)], nomi):
+                addMapping("Helvetica", b, i, nome)
+            return cartella
+    return None
+
+
+FONT_PDF = _font_incorporati()
 
 EUR = '#,##0.00 "€"'
 HEAD = PatternFill("solid", fgColor="D9E1F2")
@@ -186,7 +221,30 @@ def _stili():
     return st
 
 
+def _a_capo(dati, larghezze, allinea_dx_da, grassetto_ultime, size=8.5):
+    """I testi più larghi della colonna diventano paragrafi che vanno a capo invece di sbordare."""
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    st = ParagraphStyle("cella", fontName="Helvetica", fontSize=size, leading=size + 2)
+    n = len(dati)
+    out = []
+    for i, riga in enumerate(dati):
+        grassetto = bool(grassetto_ultime) and i >= n - grassetto_ultime
+        nuova = []
+        for j, v in enumerate(riga):
+            w = larghezze[j] if j < len(larghezze) else None
+            if isinstance(v, str) and w and j < allinea_dx_da and "\n" not in v and \
+                    stringWidth(v, "Helvetica-Bold" if grassetto else "Helvetica", size) > w - 7:
+                v = Paragraph(f"<b>{escape(v)}</b>" if grassetto else escape(v), st)
+            nuova.append(v)
+        out.append(nuova)
+    return out
+
+
 def _tab_pdf(dati, larghezze, allinea_dx_da=1, grassetto_ultime=0):
+    dati = _a_capo(dati, larghezze, allinea_dx_da, grassetto_ultime)
     t = Table(dati, colWidths=larghezze, repeatRows=1)
     stile = [("FONTSIZE", (0, 0), (-1, -1), 8.5), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2")),
              ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#999999")),
@@ -237,7 +295,9 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
                        Paragraph(", ".join(descr.get(k, k) for k in v) if v else "tutto il mese", _stili()["Normal"]),
                        eur(p["importo"] or 0)])
         pg.append(["Resta da pagare", "", "", eur(c["da_pagare"])])
-        el.append(_tab_pdf(pg, [25 * mm, 35 * mm, 90 * mm, 30 * mm], allinea_dx_da=3, grassetto_ultime=1))
+        t = _tab_pdf(pg, [25 * mm, 35 * mm, 90 * mm, 30 * mm], allinea_dx_da=3, grassetto_ultime=1)
+        t.setStyle(TableStyle([("SPAN", (0, -1), (2, -1))]))
+        el.append(t)
     el.append(Spacer(1, 5 * mm))
     f = calc.ferie(date(anno, mese, 28))
     info = [["Situazione a fine mese", ""],
@@ -302,4 +362,143 @@ def _pdf(elementi) -> bytes:
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=10 * mm,
                       bottomMargin=10 * mm, title="Colf").build(elementi)
+    return buf.getvalue()
+
+
+# ------------------------------------------------------------------ report
+def _valore(v, fmt, testo=True):
+    """Valore di una cella: per CSV/PDF come testo italiano, per Excel come numero o data."""
+    if v in (None, ""):
+        return ""
+    if fmt == "data":
+        g = date.fromisoformat(v[:10])
+        return f"{g:%d/%m/%Y}" if testo else g
+    if fmt == "eur":
+        return eur(v) if testo else float(v)
+    if fmt == "num":
+        return num(v) if testo else float(v)
+    if fmt == "int":
+        return str(int(v)) if testo else int(v)
+    return str(v)
+
+
+FORMATI_XLSX = {"eur": EUR, "num": "0.00", "int": "0", "data": "DD/MM/YYYY"}
+
+
+def xlsx_report(calc, rep) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = rep["titolo"][:31]
+    r = _intestazione(ws, calc, f"{rep['titolo']} – {rep['periodo']}")
+    for etich, v, fmt in rep["sintesi"]:
+        ws.cell(r, 1, etich).font = Font(bold=True)
+        c = ws.cell(r, 2, _valore(v, fmt, testo=False))
+        if fmt in FORMATI_XLSX:
+            c.number_format = FORMATI_XLSX[fmt]
+        r += 1
+    r += 1
+    larghezze = defaultdict(lambda: 10)
+    for t in rep["tabelle"]:
+        ws.cell(r, 1, t["titolo"]).font = Font(bold=True, size=12)
+        r += 1
+        cols = t["colonne"]
+        righe = [[_valore(x.get(k), f, testo=False) for k, _, f in cols] for x in t["righe"]]
+        formati = [FORMATI_XLSX.get(f) for _, _, f in cols]
+        r = _tabella(ws, r, [e for _, e, _ in cols], righe, formati)
+        if t["totali"]:
+            riga = [("Totale" if i == 0 else _valore(t["totali"].get(k), f, testo=False) if k in t["totali"] else "")
+                    for i, (k, _, f) in enumerate(cols)]
+            for i, v in enumerate(riga, 1):
+                c = ws.cell(r, i, v)
+                c.font, c.fill, c.border = Font(bold=True), TOT, BOX
+                if formati[i - 1]:
+                    c.number_format = formati[i - 1]
+            r += 1
+        for i, (k, e, f) in enumerate(cols, 1):
+            lung = max([len(e)] + [len(str(_valore(x.get(k), f))) for x in t["righe"]])
+            larghezze[i] = max(larghezze[i], min(lung + 2, 60))
+        r += 1
+    for n in rep["note"]:
+        ws.cell(r, 1, n).font = Font(italic=True, color="666666")
+        r += 1
+    from openpyxl.utils import get_column_letter
+    for i, w in larghezze.items():
+        ws.column_dimensions[get_column_letter(i)].width = max(w, 14 if i == 1 else w)
+    ws.column_dimensions["A"].width = max(ws.column_dimensions["A"].width or 0, 28)
+    return _salva(wb)
+
+
+def csv_report(rep) -> bytes:
+    """CSV per Excel italiano: separatore ';', decimali con la virgola, UTF-8 con BOM."""
+    import csv
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow([rep["titolo"], rep["periodo"], rep.get("lavoratore", "")])
+    for etich, v, fmt in rep["sintesi"]:
+        w.writerow([etich, _csv(v, fmt)])
+    for t in rep["tabelle"]:
+        w.writerow([])
+        w.writerow([t["titolo"]])
+        w.writerow([e for _, e, _ in t["colonne"]])
+        for x in t["righe"]:
+            w.writerow([_csv(x.get(k), f) for k, _, f in t["colonne"]])
+        if t["totali"]:
+            w.writerow([("Totale" if i == 0 else _csv(t["totali"].get(k), f) if k in t["totali"] else "")
+                        for i, (k, _, f) in enumerate(t["colonne"])])
+    for n in rep["note"]:
+        w.writerow([n])
+    return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+def _csv(v, fmt):
+    if v in (None, ""):
+        return ""
+    if fmt in ("eur", "num"):
+        return f"{float(v):.2f}".replace(".", ",")
+    return _valore(v, fmt)
+
+
+def pdf_report(calc, rep) -> bytes:
+    from reportlab.lib.pagesizes import landscape
+    st = _stili()
+    largo = max((len(t["colonne"]) for t in rep["tabelle"]), default=0) > 6 or any(
+        k in ("voci", "nota") for t in rep["tabelle"] for k, _, _ in t["colonne"])
+    pagina = landscape(A4) if largo else A4
+    utile = pagina[0] - 30 * mm
+    el = _intest_pdf(calc, f"{rep['titolo']}", st)
+    el.insert(1, Paragraph(rep["periodo"], st["Heading3"]))
+    if rep["sintesi"]:
+        sint = [[e, _valore(v, f)] for e, v, f in rep["sintesi"]]
+        t = Table(sint, colWidths=[70 * mm, 40 * mm], hAlign="LEFT")
+        t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                               ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#cccccc"))]))
+        el += [t, Spacer(1, 5 * mm)]
+    cella = st["Normal"].clone("cella", fontSize=7.5, leading=9)
+    for tab in rep["tabelle"]:
+        cols = tab["colonne"]
+        el.append(Paragraph(tab["titolo"], st["Heading4"]))
+        if not tab["righe"]:
+            el += [Paragraph("Nessun dato nel periodo.", st["Normal"]), Spacer(1, 4 * mm)]
+            continue
+        pesi = [3.2 if k in ("voci", "nota", "descrizione", "voce") else 1.6 if f == "txt" else 1.0 for k, _, f in cols]
+        larg = [utile * p / sum(pesi) for p in pesi]
+        dati = [[Paragraph(f"<b>{e}</b>", cella) for _, e, _ in cols]]
+        for x in tab["righe"]:
+            dati.append([Paragraph(_valore(x.get(k), f), cella) if f == "txt" else _valore(x.get(k), f)
+                         for k, _, f in cols])
+        if tab["totali"]:
+            dati.append([("Totale" if i == 0 else _valore(tab["totali"].get(k), f) if k in tab["totali"] else "")
+                         for i, (k, _, f) in enumerate(cols)])
+        t = _tab_pdf(dati, larg, allinea_dx_da=0, grassetto_ultime=1 if tab["totali"] else 0)
+        stile = [("ALIGN", (i, 1), (i, -1), "LEFT") for i, (_, _, f) in enumerate(cols) if f in ("txt", "data")]
+        t.setStyle(TableStyle(stile + [("FONTSIZE", (0, 0), (-1, -1), 7.5)]))
+        el += [t, Spacer(1, 5 * mm)]
+    for n in rep["note"]:
+        el.append(Paragraph(f"<i>{n}</i>", st["Normal"]))
+    el.append(Spacer(1, 3 * mm))
+    el.append(Paragraph(f"Generato il {date.fromisoformat(rep['generato']):%d/%m/%Y} con Colf per Home Assistant.",
+                        st["Normal"]))
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=pagina, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=10 * mm,
+                      bottomMargin=10 * mm, title=rep["titolo"]).build(el)
     return buf.getvalue()

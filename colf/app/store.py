@@ -68,6 +68,10 @@ class Store:
                     s[k].update(v)
                 else:
                     s[k] = v
+        # la tabella 2025 fornita fino alla 1.3 riportava i valori del 2024: corretta se mai modificata
+        t25 = s["inps_tabelle"].get("2025", {})
+        if t25.get("fasce") == [[9.40, 1.69, 0.42], [11.44, 1.91, 0.48], [None, 2.33, 0.58]]:
+            s["inps_tabelle"]["2025"] = copy.deepcopy(DEFAULT_SETTINGS["inps_tabelle"]["2025"])
         return s
 
     def save_settings(self, data: dict):

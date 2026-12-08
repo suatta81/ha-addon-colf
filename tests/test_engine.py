@@ -227,3 +227,86 @@ def test_precompila_settimana_spostata(store):
     c = calc(store)
     assert not c.voci.get(date(2026, 12, 10))
     assert c.voci[date(2026, 12, 3)] == {"lavoro": 5}
+
+
+# ------------------------------------------------------------------ report
+import report  # noqa: E402
+
+
+def test_report_estratto_coincide_con_saldo(store):
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-11-05", "tipo": "stipendio",
+                               "riferimento": "2026-10", "importo": 190})
+    c = calc(store)
+    r = report.genera(c, "estratto", c.assunzione, date(2026, 12, 8))
+    finale = r["sintesi"][-1][1]
+    assert finale == pytest.approx(c.saldo()["totale"], abs=0.01)
+    # un periodo parziale riparte dal saldo iniziale corretto
+    r2_ = report.genera(c, "estratto", date(2026, 1, 1), date(2026, 12, 8))
+    assert r2_["sintesi"][-1][1] == pytest.approx(finale, abs=0.01)
+
+
+def test_report_debiti_e_versamenti(store):
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-12-05", "tipo": "stipendio",
+                               "riferimento": "2026-11", "importo": 190, "rif_bonifico": "CRO9"})
+    c = calc(store)
+    deb = report.genera(c, "debiti", date(2026, 11, 1), date(2026, 11, 30))
+    voci = deb["tabelle"][0]["righe"]
+    assert sum(x["residuo"] for x in voci) == pytest.approx(7.91)
+    assert {x["mese"] for x in voci} == {"Novembre 2026"}
+    ver = report.genera(c, "versamenti", date(2026, 12, 1), date(2026, 12, 31))
+    riga = ver["tabelle"][0]["righe"][0]
+    assert riga["importo"] == 190 and riga["rif_bonifico"] == "CRO9" and "Ore ordinarie" in riga["voci"]
+    for rg in ("mese", "categoria"):
+        assert report.genera(c, "debiti", c.assunzione, date(2026, 12, 8), rg)["tabelle"]
+
+
+def test_report_presenze(store):
+    store.set_voci_giorno(store.lid, "2026-07-30", {"ferie": 5})
+    c = calc(store)
+    r = report.genera(c, "presenze", date(2026, 7, 1), date(2026, 7, 31))
+    mese = r["tabelle"][0]["righe"][0]
+    assert mese["lavoro"] == 20 and mese["ferie"] == 5
+
+
+def test_report_export(store):
+    import exports
+    c = calc(store)
+    for tipo in report.REPORT:
+        r = report.genera(c, tipo, date(2025, 3, 1), date(2026, 12, 8))
+        assert exports.xlsx_report(c, r)[:2] == b"PK"
+        assert exports.pdf_report(c, r)[:4] == b"%PDF"
+        assert exports.csv_report(r).startswith("﻿".encode())
+
+
+def test_report_contributi_cassa_e_cassa_colf(store):
+    c = calc(store)
+    q4 = next(q for q in c.inps_trimestri(2025) if q["trimestre"] == 4)
+    q1 = next(q for q in c.inps_trimestri(2026) if q["trimestre"] == 1)
+    # Cassa Colf esclusa dalla quota datore deducibile
+    assert q1["inps_datore"] == pytest.approx(q1["quota_datore"] - (q1["cassa_colf_totale"] - q1["cassa_colf_lavoratore"]), abs=0.02)
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-01-09", "tipo": "inps",
+                               "riferimento": "2025-Q4", "importo": q4["totale"]})
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-04-08", "tipo": "inps",
+                               "riferimento": "2026-Q1", "importo": q1["totale"]})
+    r = report.genera(calc(store), "contributi", date(2026, 1, 1), date(2026, 12, 31))
+    anno = r["tabelle"][0]["righe"][0]
+    assert anno["anno"] == "2026" and anno["versamenti"] == 2          # il Q4/2025 pagato a gennaio va nel 2026
+    assert anno["deducibile"] == pytest.approx(q4["inps_datore"] + q1["inps_datore"], abs=0.02)
+    store.save_settings({"limite_deduzione_inps": 100})
+    r = report.genera(calc(store), "contributi", date(2026, 1, 1), date(2026, 12, 31))
+    assert r["tabelle"][0]["righe"][0]["deducibile"] == 100
+
+
+def test_report_dichiarazione(store):
+    c = calc(store)
+    r = report.genera(c, "dichiarazione", date(2026, 1, 1), date(2026, 12, 31))
+    righe = {x["voce"]: x for x in r["tabelle"][0]["righe"]}
+    assert righe["Tredicesima mensilità"]["importo"] == pytest.approx(216.67)
+    lordi = righe["Totale compensi lordi"]["importo"]
+    trattenute = -righe["Contributi INPS a carico della lavoratrice"]["importo"] - righe["Contributo Cassa Colf a carico della lavoratrice"]["importo"]
+    assert righe["Imponibile fiscale"]["importo"] == pytest.approx(lordi - trattenute, abs=0.02)
+
+
+def test_tabella_inps_2025_corretta(store):
+    t = store.settings()["inps_tabelle"]["2025"]
+    assert t["fasce"][1] == [11.54, 1.89, 0.48]
