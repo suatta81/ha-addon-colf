@@ -1,0 +1,460 @@
+"""Motore di calcolo: cedolino, ferie, tredicesima, TFR, INPS (CCNL lavoro domestico)."""
+import calendar
+import json
+from collections import defaultdict
+from datetime import date, timedelta
+
+from festivita import festivita_anno
+
+MESI = ["", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto",
+        "Settembre", "Ottobre", "Novembre", "Dicembre"]
+GIORNI = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+
+
+def r2(x):
+    return round(x + 1e-9, 2)
+
+
+def d(s):
+    return date.fromisoformat(s) if isinstance(s, str) else s
+
+
+def mesi_tra(a: date, b: date) -> int:
+    return (b.year - a.year) * 12 + b.month - a.month - (1 if b.day < a.day else 0)
+
+
+class Calcolo:
+    """Calcoli per un lavoratore. Costruire una nuova istanza dopo ogni modifica ai dati."""
+
+    def __init__(self, store, lid, oggi: date | None = None):
+        self.s = store.settings()
+        self.w = store.get("lavoratori", lid)
+        if not self.w:
+            raise KeyError("lavoratore inesistente")
+        self.lid = lid
+        self.oggi = oggi or date.today()
+        self.assunzione = d(self.w["data_assunzione"])
+        self.cessazione = d(self.w["data_cessazione"]) if self.w.get("data_cessazione") else None
+        self.ore_sett = float(self.w.get("ore_settimanali") or 0)
+        self.orario = {int(k): float(v or 0) for k, v in json.loads(self.w.get("orario") or "{}").items()}
+        self.paghe = sorted(store.rows("paghe", "lavoratore_id=?", (lid,)), key=lambda p: p["dal"])
+        self.voci = defaultdict(dict)  # date -> {tipo: ore}
+        self.note = {}
+        for v in store.rows("voci", "lavoratore_id=?", (lid,)):
+            self.voci[d(v["data"])][v["tipo"]] = v["ore"] or 0
+            if v.get("nota"):
+                self.note[d(v["data"])] = v["nota"]
+        self.extra = store.rows("extra", "lavoratore_id=?", (lid,))
+        self.pagamenti = store.rows("pagamenti", "lavoratore_id=?", (lid,))
+        self.rettifiche = store.rows("rettifiche", "lavoratore_id=?", (lid,))
+        self._fest = {}
+        self._cache_mese = {}
+
+    # ------------------------------------------------------------------ base
+    def in_servizio(self, g: date) -> bool:
+        return g >= self.assunzione and (self.cessazione is None or g <= self.cessazione)
+
+    def paga(self, g: date) -> dict:
+        valida = None
+        for p in self.paghe:
+            if d(p["dal"]) <= g:
+                valida = p
+        valida = valida or (self.paghe[0] if self.paghe else None)
+        if not valida:
+            return {"paga_oraria": 0.0, "netto_fisso": None}
+        return valida
+
+    def festivita(self, anno) -> dict:
+        if anno not in self._fest:
+            self._fest[anno] = dict(festivita_anno(anno, self.w.get("patrono") or "",
+                                                   self.w.get("nome_patrono") or "", self.s["festa_4_ottobre"]))
+        return self._fest[anno]
+
+    def nome_festivita(self, g: date):
+        return self.festivita(g.year).get(g)
+
+    def giorno_festivo(self, g: date) -> bool:
+        return g in self.festivita(g.year) or (self.s["domenica_maggiorata"] and g.weekday() == 6)
+
+    def ore_festivita(self):
+        return self.ore_sett / 6
+
+    def giorni_mese(self, anno, mese):
+        return [date(anno, mese, i) for i in range(1, calendar.monthrange(anno, mese)[1] + 1)]
+
+    def ore_previste_mese(self, anno, mese):
+        return sum(self.orario.get(g.weekday(), 0) for g in self.giorni_mese(anno, mese) if self.in_servizio(g))
+
+    # ------------------------------------------------------- maturazione mese
+    def mese_matura(self, anno, mese) -> tuple[bool, str]:
+        """Il mese matura ferie/13a/TFR? (>= 15 giorni di servizio e non per lo più non retribuito)."""
+        giorni = [g for g in self.giorni_mese(anno, mese) if self.in_servizio(g)]
+        if len(giorni) < 15:
+            return False, "meno di 15 giorni di servizio"
+        if self.s["sospendi_maturazione_non_retribuito"]:
+            previste = self.ore_previste_mese(anno, mese)
+            non_retr = sum(self.voci[g].get("non_retribuito", 0) for g in giorni)
+            if previste and non_retr >= previste / 2:
+                return False, "assenza non retribuita per almeno metà del mese"
+        return True, ""
+
+    def rateo_tredicesima(self, anno, mese):
+        ok, _ = self.mese_matura(anno, mese)
+        if not ok:
+            return 0.0
+        p = self.paga(date(anno, mese, 15))["paga_oraria"]
+        return p * self.ore_sett * 52 / 12 / 12
+
+    def tredicesima(self, anno, fino_mese=12) -> float:
+        if not self.s["mod_tredicesima"]:
+            return 0.0
+        return r2(sum(self.rateo_tredicesima(anno, m) for m in range(1, fino_mese + 1)))
+
+    def ferie_maturate_mese(self, anno, mese):
+        ok, _ = self.mese_matura(anno, mese)
+        return self.ore_sett * self.s["ferie_giorni_annui"] / 6 / 12 if ok else 0.0
+
+    # --------------------------------------------------------------- malattia
+    def _malattia_pct(self) -> dict:
+        """data -> percentuale pagata, secondo eventi, 50%/100% e tetto annuo per anzianità."""
+        if hasattr(self, "_mal"):
+            return self._mal
+        out = {}
+        date_mal = sorted(g for g, v in self.voci.items() if v.get("malattia"))
+        eventi, cur = [], []
+        for g in date_mal:
+            if cur:
+                lavorato = any(self.voci[x].get("lavoro") or self.voci[x].get("ferie")
+                               for x in self.voci if cur[-1] < x < g)
+                if lavorato or g.year != cur[0].year:
+                    eventi.append(cur)
+                    cur = []
+            cur.append(g)
+        if cur:
+            eventi.append(cur)
+        usati = defaultdict(int)
+        for ev in eventi:
+            inizio = ev[0]
+            anz = mesi_tra(self.assunzione, inizio)
+            tetto = 15
+            for lim, gg in self.s["malattia_giorni"]:
+                if lim is None or anz <= lim:
+                    tetto = gg
+                    break
+            base = usati[inizio.year]
+            for g in ev:
+                idx = (g - inizio).days + 1
+                if base + idx > tetto:
+                    out[g] = 0
+                elif idx <= 3:
+                    out[g] = self.s["malattia_pct_primi3"]
+                else:
+                    out[g] = 100
+            usati[inizio.year] = base + (ev[-1] - inizio).days + 1
+        self._mal = out
+        return out
+
+    # --------------------------------------------------------------- INPS
+    def tabella_inps(self, anno):
+        tab = self.s["inps_tabelle"]
+        anni = sorted(int(a) for a in tab)
+        scelto = None
+        for a in anni:
+            if a <= anno:
+                scelto = a
+        scelto = scelto or anni[0]
+        return tab[str(scelto)], scelto
+
+    def contributo_orario(self, anno, paga_oraria):
+        """(totale, quota lavoratore) per ora, INPS + Cassa Colf secondo i moduli attivi."""
+        tot = lav = 0.0
+        if self.s["mod_inps"]:
+            t, _ = self.tabella_inps(anno)
+            if self.ore_sett > 24:
+                tot, lav = t["oltre24"]
+            else:
+                effettiva = paga_oraria * (13 / 12 if self.s["mod_tredicesima"] else 1)
+                for lim, c_tot, c_lav in t["fasce"]:
+                    if lim is None or effettiva <= lim:
+                        tot, lav = c_tot, c_lav
+                        break
+        if self.s["mod_cassa_colf"]:
+            tot += self.s["cassa_colf"]["totale"]
+            lav += self.s["cassa_colf"]["lavoratore"]
+        return tot, lav
+
+    # --------------------------------------------------------------- cedolino
+    def cedolino(self, anno, mese) -> dict:
+        key = (anno, mese)
+        if key in self._cache_mese:
+            return self._cache_mese[key]
+        S = self.s
+        righe = []
+        ore_inps = 0.0
+        trattenuta = 0.0
+        contrib_tot = 0.0
+        giorni = []
+        mal = self._malattia_pct() if S["mod_malattia"] else {}
+        magg = S["maggiorazione_festiva_pct"] / 100
+        acc = defaultdict(lambda: {"ore": 0.0, "importo": 0.0, "tariffa": None})
+
+        def add(codice, descr, ore, tariffa, importo, inps_ore):
+            nonlocal ore_inps, trattenuta, contrib_tot
+            k = (codice, descr, tariffa)
+            acc[k]["ore"] += ore
+            acc[k]["importo"] += importo
+            acc[k]["tariffa"] = tariffa
+            if inps_ore:
+                ore_inps += ore
+                c_tot, c_lav = self.contributo_orario(anno, paga["paga_oraria"])
+                if paga.get("netto_fisso"):
+                    c_lav = paga["paga_oraria"] - paga["netto_fisso"]
+                trattenuta += ore * c_lav
+                contrib_tot += ore * c_tot
+
+        for g in self.giorni_mese(anno, mese):
+            if not self.in_servizio(g):
+                continue
+            paga = self.paga(g)
+            po = paga["paga_oraria"]
+            v = self.voci.get(g, {})
+            nome_f = self.nome_festivita(g)
+            info = {"data": g.isoformat(), "voci": dict(v), "festivita": nome_f}
+            if v:
+                giorni.append(info)
+            ore_l = v.get("lavoro", 0)
+            if ore_l:
+                if self.giorno_festivo(g):
+                    add("FL", "Ore lavorate in giorno festivo", ore_l, po, ore_l * po, True)
+                    add("MF", f"Maggiorazione festiva {S['maggiorazione_festiva_pct']}%", ore_l, r2(po * magg),
+                        ore_l * po * magg, False)
+                else:
+                    add("ORD", "Ore ordinarie", ore_l, po, ore_l * po, True)
+            if v.get("ferie"):
+                add("FER", "Ferie godute", v["ferie"], po, v["ferie"] * po, True)
+            if v.get("permesso"):
+                add("PER", "Permessi retribuiti", v["permesso"], po, v["permesso"] * po, True)
+            if v.get("malattia"):
+                if S["mod_malattia"]:
+                    pct = mal.get(g, 100)
+                    add("MAL", f"Malattia al {pct}%", v["malattia"], r2(po * pct / 100),
+                        v["malattia"] * po * pct / 100, pct > 0)
+                else:
+                    add("MAL", "Malattia (non retribuita)", v["malattia"], 0, 0, False)
+            if v.get("non_retribuito"):
+                add("NR", "Assenza non retribuita", v["non_retribuito"], 0, 0, False)
+            if nome_f and S["mod_festivita"] and "festivita_esclusa" not in v:
+                ok, _ = self.mese_matura(anno, mese)
+                if ok or not S["sospendi_maturazione_non_retribuito"]:
+                    of = self.ore_festivita()
+                    add("FES", f"Festività retribuita – {nome_f} {g.day:02d}/{g.month:02d}", of, po, of * po, True)
+
+        ordine = ["ORD", "FL", "MF", "FER", "FES", "PER", "MAL", "NR"]
+        for (codice, descr, tariffa), a in sorted(acc.items(), key=lambda x: (ordine.index(x[0][0]), x[0][1])):
+            righe.append({"codice": codice, "descrizione": descr, "ore": r2(a["ore"]), "tariffa": tariffa,
+                          "importo": r2(a["importo"]), "inps": codice not in ("MF", "NR")})
+        lordo = r2(sum(x["importo"] for x in righe))
+
+        non_soggette = []
+        if S["mod_tredicesima"] and S["tredicesima_in_dicembre"] and mese == 12:
+            t = self.tredicesima(anno)
+            if t:
+                non_soggette.append({"codice": "13A", "descrizione": f"Tredicesima {anno}", "importo": t})
+        elif S["mod_tredicesima"] and self.cessazione and (self.cessazione.year, self.cessazione.month) == (anno, mese):
+            t = self.tredicesima(anno, mese)
+            if t:
+                non_soggette.append({"codice": "13A", "descrizione": f"Ratei tredicesima {anno}", "importo": t})
+        for e in self.extra:
+            if e["anno"] == anno and e["mese"] == mese:
+                non_soggette.append({"codice": e["tipo"], "descrizione": e["descrizione"] or e["tipo"],
+                                     "importo": r2(e["importo"] or 0), "id": e["id"]})
+
+        trattenuta = r2(trattenuta)
+        netto_ore = r2(lordo - trattenuta)
+        tot_non_sogg = r2(sum(x["importo"] for x in non_soggette))
+        netto = r2(netto_ore + tot_non_sogg)
+        rif = f"{anno}-{mese:02d}"
+        pagato = r2(sum(p["importo"] or 0 for p in self.pagamenti if p["tipo"] == "stipendio" and p["riferimento"] == rif))
+        res = {
+            "anno": anno, "mese": mese, "titolo": f"{MESI[mese]} {anno}", "riferimento": rif,
+            "righe": righe, "non_soggette": non_soggette, "giorni": giorni,
+            "ore_lavorate": r2(sum(x["ore"] for x in righe if x["codice"] in ("ORD", "FL"))),
+            "ore_retribuite_inps": r2(ore_inps),
+            "lordo": lordo, "trattenuta_inps": trattenuta, "contributi_totali": r2(contrib_tot),
+            "netto_ore": netto_ore, "netto": netto, "pagato": pagato, "da_pagare": r2(netto - pagato),
+            "scadenza_pagamento": self._scadenza_stipendio(anno, mese).isoformat(),
+            "pagamenti": [p for p in self.pagamenti if p["tipo"] == "stipendio" and p["riferimento"] == rif],
+        }
+        self._cache_mese[key] = res
+        return res
+
+    def _scadenza_stipendio(self, anno, mese):
+        a, m = (anno + 1, 1) if mese == 12 else (anno, mese + 1)
+        return date(a, m, min(int(self.s["giorno_pagamento"]), 28))
+
+    # --------------------------------------------------------------- periodi
+    def mesi_servizio(self, fino: date | None = None):
+        fino = fino or self.oggi
+        if self.cessazione and self.cessazione < fino:
+            fino = self.cessazione
+        a, m = self.assunzione.year, self.assunzione.month
+        out = []
+        while (a, m) <= (fino.year, fino.month):
+            out.append((a, m))
+            a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+        return out
+
+    # ----------------------------------------------------------------- ferie
+    def ferie(self, fino: date | None = None) -> dict:
+        """Movimenti ferie mese per mese, residuo e permessi."""
+        mesi = []
+        residuo = 0.0
+        for a, m in self.mesi_servizio(fino):
+            mat = self.ferie_maturate_mese(a, m)
+            god = sum(v.get("ferie", 0) for g, v in self.voci.items() if (g.year, g.month) == (a, m))
+            rett = sum(r["valore"] or 0 for r in self.rettifiche
+                       if r["tipo"] == "ferie_ore" and (d(r["data"]).year, d(r["data"]).month) == (a, m))
+            residuo += mat - god + rett
+            ok, perche = self.mese_matura(a, m)
+            mesi.append({"anno": a, "mese": m, "titolo": f"{MESI[m]} {a}", "maturate": r2(mat), "godute": r2(god),
+                         "rettifiche": r2(rett), "residuo": r2(residuo), "matura": ok, "motivo": perche})
+        annue = self.ore_sett * self.s["ferie_giorni_annui"] / 6
+        return {"mesi": mesi, "residuo": r2(residuo), "ore_annue": r2(annue),
+                "maturazione_mensile": r2(annue / 12), "settimane_residue": r2(residuo / self.ore_sett) if self.ore_sett else 0}
+
+    def permessi(self, anno) -> dict:
+        usati = sum(v.get("permesso", 0) for g, v in self.voci.items() if g.year == anno)
+        rett = sum(r["valore"] or 0 for r in self.rettifiche if r["tipo"] == "permessi_ore" and d(r["data"]).year == anno)
+        tot = self.s["permessi_ore_annue"]
+        return {"anno": anno, "spettanti": tot, "usati": r2(usati), "residui": r2(tot - usati + rett)}
+
+    # ------------------------------------------------------------------- TFR
+    def tfr(self, fino: date | None = None) -> dict:
+        fino = fino or self.oggi
+        anni = sorted({a for a, _ in self.mesi_servizio(fino)})
+        fondo = 0.0
+        righe = []
+        for anno in anni:
+            ultimo_mese = 12 if anno < fino.year else fino.month
+            retr = 0.0
+            for m in range(1, ultimo_mese + 1):
+                if not self.in_servizio_mese(anno, m):
+                    continue
+                c = self.cedolino(anno, m)
+                retr += sum(x["importo"] for x in c["righe"] if x["codice"] != "MF")
+            tredi = self.tredicesima(anno, ultimo_mese)
+            retr += tredi
+            quota = retr / 13.5
+            istat = self.s["istat_tfr"].get(str(anno - 1)) if anno > anni[0] else None
+            coeff = (1.5 + 0.75 * float(istat)) / 100 if istat not in (None, "") else 0.015
+            rival = fondo * coeff if anno > anni[0] else 0.0
+            anticipi = sum(e["importo"] or 0 for e in self.extra
+                           if e["tipo"] in ("tfr_anticipo", "tfr_saldo") and e["anno"] == anno)
+            rett = sum(r["valore"] or 0 for r in self.rettifiche if r["tipo"] == "tfr_fondo" and d(r["data"]).year == anno)
+            inizio = fondo
+            fondo = fondo + rival + quota - anticipi + rett
+            righe.append({"anno": anno, "fondo_inizio": r2(inizio), "retribuzione_utile": r2(retr),
+                          "tredicesima": tredi, "quota": r2(quota), "rivalutazione": r2(rival),
+                          "coefficiente_pct": r2(coeff * 100), "istat_mancante": anno > anni[0] and istat in (None, ""),
+                          "anticipi": r2(anticipi), "rettifiche": r2(rett), "fondo_fine": r2(fondo),
+                          "parziale": anno == fino.year and ultimo_mese < 12})
+        return {"anni": righe, "fondo": r2(fondo), "anticipo_max_70": r2(max(fondo, 0) * 0.7)}
+
+    def in_servizio_mese(self, anno, mese):
+        return any(self.in_servizio(g) for g in self.giorni_mese(anno, mese))
+
+    # ------------------------------------------------------------------ INPS
+    def inps_trimestri(self, anno) -> list[dict]:
+        out = []
+        for q in range(1, 5):
+            ore = tot = lav = 0.0
+            mesi = []
+            for m in range(3 * q - 2, 3 * q + 1):
+                if date(anno, m, 1) > self.oggi.replace(day=1) + timedelta(days=31) or not self.in_servizio_mese(anno, m):
+                    continue
+                c = self.cedolino(anno, m)
+                ore += c["ore_retribuite_inps"]
+                tot += c["contributi_totali"]
+                lav += c["trattenuta_inps"]
+                mesi.append(m)
+            scad = date(anno + 1, 1, 10) if q == 4 else date(anno, 3 * q + 1, 10)
+            rif = f"{anno}-Q{q}"
+            pagato = r2(sum(p["importo"] or 0 for p in self.pagamenti if p["tipo"] == "inps" and p["riferimento"] == rif))
+            out.append({"trimestre": q, "riferimento": rif, "mesi": mesi, "ore": r2(ore), "totale": r2(tot),
+                        "quota_lavoratore": r2(lav), "quota_datore": r2(tot - lav), "scadenza": scad.isoformat(),
+                        "pagato": pagato, "chiuso": bool(mesi) and date(anno, 3 * q, 28) < self.oggi})
+        return out
+
+    # ------------------------------------------------------------- riepiloghi
+    def anno(self, anno) -> dict:
+        mesi = []
+        for m in range(1, 13):
+            if not self.in_servizio_mese(anno, m) or date(anno, m, 1) > self.oggi:
+                continue
+            c = self.cedolino(anno, m)
+            mesi.append({k: c[k] for k in ("mese", "titolo", "ore_lavorate", "ore_retribuite_inps", "lordo",
+                                            "trattenuta_inps", "netto", "pagato", "da_pagare")}
+                        | {"non_soggette": r2(sum(x["importo"] for x in c["non_soggette"]))})
+        tot = {k: r2(sum(x[k] for x in mesi)) for k in ("ore_lavorate", "lordo", "trattenuta_inps", "netto", "pagato",
+                                                       "da_pagare", "non_soggette")}
+        fest = []
+        for g, nome in self.festivita(anno).items():
+            if self.in_servizio(g):
+                fest.append({"data": g.isoformat(), "giorno": GIORNI[g.weekday()], "nome": nome,
+                             "lavorata": bool(self.voci.get(g, {}).get("lavoro")),
+                             "esclusa": "festivita_esclusa" in self.voci.get(g, {})})
+        return {"anno": anno, "mesi": mesi, "totali": tot, "tredicesima": self.tredicesima(anno),
+                "tredicesima_mesi": [{"mese": m, "rateo": r2(self.rateo_tredicesima(anno, m))} for m in range(1, 13)
+                                     if self.in_servizio_mese(anno, m)],
+                "inps": self.inps_trimestri(anno) if (self.s["mod_inps"] or self.s["mod_cassa_colf"]) else [],
+                "permessi": self.permessi(anno), "festivita": fest}
+
+    def saldo(self) -> dict:
+        """Quanto resta da pagare (somma dei cedolini fino al mese corrente)."""
+        arretrati = []
+        for a, m in self.mesi_servizio():
+            if (a, m) >= (self.oggi.year, self.oggi.month):
+                continue  # il mese in corso non è ancora scaduto
+            c = self.cedolino(a, m)
+            if abs(c["da_pagare"]) >= 0.01:
+                arretrati.append({"riferimento": c["riferimento"], "titolo": c["titolo"], "netto": c["netto"],
+                                  "pagato": c["pagato"], "da_pagare": c["da_pagare"],
+                                  "scadenza": c["scadenza_pagamento"]})
+        return {"totale": r2(sum(x["da_pagare"] for x in arretrati)), "mesi": arretrati}
+
+    def panoramica(self) -> dict:
+        o = self.oggi
+        ferie = self.ferie()
+        out = {"lavoratore": self.w, "oggi": o.isoformat(), "saldo": self.saldo(),
+               "ferie_residue": ferie["residuo"], "ferie_settimane": ferie["settimane_residue"],
+               "mese_corrente": self.cedolino(o.year, o.month) if self.in_servizio_mese(o.year, o.month) else None,
+               "paga": self.paga(o), "avvisi": []}
+        if self.s["mod_tredicesima"]:
+            out["tredicesima"] = {"anno": o.year, "maturata": self.tredicesima(o.year, o.month),
+                                  "totale_anno": self.tredicesima(o.year)}
+        if self.s["mod_tfr"]:
+            out["tfr"] = self.tfr()
+        if self.s["mod_permessi"]:
+            out["permessi"] = self.permessi(o.year)
+        if self.s["mod_inps"] or self.s["mod_cassa_colf"]:
+            prossimi = [q for y in (o.year - 1, o.year) for q in self.inps_trimestri(y)
+                        if q["chiuso"] and q["pagato"] < q["totale"] - 0.01]
+            out["inps_da_pagare"] = prossimi
+        # avvisi
+        if ferie["residuo"] > ferie["ore_annue"]:
+            out["avvisi"].append(f"Ferie residue ({ferie['residuo']} h) oltre il monte annuo: vanno fatte godere.")
+        t = self.tfr() if self.s["mod_tfr"] else None
+        if t and any(x["istat_mancante"] for x in t["anni"]):
+            out["avvisi"].append("Rivalutazione TFR: manca l'indice ISTAT di qualche anno (Impostazioni). "
+                                 "Calcolata solo la parte fissa 1,5%.")
+        _, anno_tab = self.tabella_inps(o.year)
+        if self.s["mod_inps"] and anno_tab < o.year:
+            out["avvisi"].append(f"Tabella contributi INPS {o.year} non inserita: uso quella {anno_tab}.")
+        if self.paghe:
+            anz = mesi_tra(self.assunzione, o)
+            prossimo = 24 * (anz // 24 + 1)
+            data_scatto = date(self.assunzione.year + prossimo // 12, self.assunzione.month, 1)
+            if 0 <= (data_scatto - o).days <= 90:
+                out["avvisi"].append(f"Dal {data_scatto:%d/%m/%Y} scatta un aumento di anzianità (+4% della paga "
+                                     "base minima): aggiungi la nuova paga in Lavoratrice → Paghe.")
+        return out

@@ -1,0 +1,144 @@
+import json
+import os
+import sys
+from datetime import date, timedelta
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "colf", "app"))
+
+import pytest  # noqa: E402
+
+from engine import Calcolo  # noqa: E402
+from festivita import festivita_anno, pasqua  # noqa: E402
+from store import Store  # noqa: E402
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(str(tmp_path / "t.db"))
+    lid = s.insert("lavoratori", {"nome": "Test", "cognome": "Colf", "data_assunzione": "2025-03-01",
+                                  "ore_settimanali": 5, "orario": json.dumps({"3": 5}), "patrono": "06-29",
+                                  "nome_patrono": "Santi Pietro e Paolo"})
+    s.insert("paghe", {"lavoratore_id": lid, "dal": "2025-03-01", "paga_oraria": 10})
+    # tutti i giovedì lavorati da marzo 2025 a novembre 2026, salvo festività
+    g = date(2025, 3, 6)
+    while g <= date(2026, 11, 30):
+        s.insert("voci", {"lavoratore_id": lid, "data": g.isoformat(), "tipo": "lavoro", "ore": 5})
+        g += timedelta(days=7)
+    s.lid = lid
+    return s
+
+
+def calc(store, oggi=date(2026, 12, 8)):
+    return Calcolo(store, store.lid, oggi)
+
+
+def test_pasqua():
+    assert pasqua(2025) == date(2025, 4, 20)
+    assert pasqua(2026) == date(2026, 4, 5)
+    assert pasqua(2027) == date(2027, 3, 28)
+
+
+def test_festivita_4_ottobre():
+    assert date(2026, 10, 4) in dict(festivita_anno(2026))
+    assert date(2025, 10, 4) not in dict(festivita_anno(2025))
+    assert date(2026, 10, 4) not in dict(festivita_anno(2026, festa_4_ottobre=False))
+
+
+def test_netto_orario_950(store):
+    c = calc(store)
+    tot, lav = c.contributo_orario(2026, 10)
+    assert lav == pytest.approx(0.50)       # 0,48 INPS + 0,02 Cassa Colf
+    assert tot == pytest.approx(1.98)       # 1,92 + 0,06
+
+
+def test_cedolino_novembre_2026(store):
+    c = calc(store).cedolino(2026, 11)
+    # 4 giovedì da 5 ore + festività 1/11 (1/6 di 5 ore)
+    assert c["ore_lavorate"] == 20
+    assert c["lordo"] == pytest.approx(208.33)
+    assert c["trattenuta_inps"] == pytest.approx(10.42)
+    assert c["netto"] == pytest.approx(197.91)
+
+
+def test_festivita_lavorata_maggiorata(store):
+    c = calc(store).cedolino(2025, 12)   # 25/12/2025 è giovedì ed è segnato lavorato
+    codici = {r["codice"]: r for r in c["righe"]}
+    assert codici["FL"]["importo"] == 50
+    assert codici["MF"]["importo"] == 30
+    fes = [r for r in c["righe"] if r["codice"] == "FES"]
+    assert len(fes) == 3                                  # 8/12, 25/12, 26/12
+    assert sum(r["importo"] for r in fes) == pytest.approx(25, abs=0.02)
+
+
+def test_tredicesima(store):
+    c = calc(store)
+    assert c.tredicesima(2026) == pytest.approx(216.67)
+    assert c.tredicesima(2025) == pytest.approx(180.56)   # mar-dic = 10 mesi
+    assert calc(store).cedolino(2026, 12)["non_soggette"][0]["importo"] == pytest.approx(216.67)
+
+
+def test_agosto_non_retribuito_sospende_maturazione(store):
+    for g in ("2025-08-14", "2025-08-21", "2025-08-28", "2025-08-07"):
+        store.set_voci_giorno(store.lid, g, {"non_retribuito": 5})
+    c = calc(store)
+    assert c.mese_matura(2025, 8)[0] is False
+    assert c.tredicesima(2025) == pytest.approx(162.50)
+    # Ferragosto durante l'assenza non retribuita non è pagato
+    assert not [r for r in c.cedolino(2025, 8)["righe"] if r["codice"] == "FES"]
+    store.save_settings({"sospendi_maturazione_non_retribuito": False})
+    assert calc(store).tredicesima(2025) == pytest.approx(180.56)
+
+
+def test_ferie(store):
+    store.set_voci_giorno(store.lid, "2026-07-30", {"ferie": 5})
+    f = calc(store).ferie()
+    mesi = len(f["mesi"])      # mar 2025 - dic 2026
+    assert mesi == 22
+    assert f["maturazione_mensile"] == pytest.approx(1.81, abs=0.01)
+    assert f["residuo"] == pytest.approx(22 * 5 * 26 / 72 - 5, abs=0.01)
+
+
+def test_malattia_50_poi_100(store):
+    store.set_voci_giorno(store.lid, "2026-11-05", {"malattia": 5})
+    store.set_voci_giorno(store.lid, "2026-11-12", {"malattia": 5})
+    righe = {r["descrizione"]: r for r in calc(store).cedolino(2026, 11)["righe"]}
+    assert righe["Malattia al 50%"]["importo"] == 25
+    assert righe["Malattia al 100%"]["importo"] == 50
+
+
+def test_moduli_disattivati(store):
+    store.save_settings({"mod_festivita": False, "mod_inps": False, "mod_cassa_colf": False})
+    c = calc(store).cedolino(2026, 11)
+    assert c["lordo"] == 200 and c["netto"] == 200
+
+
+def test_tfr_e_anticipo(store):
+    store.insert("extra", {"lavoratore_id": store.lid, "anno": 2026, "mese": 3, "tipo": "tfr_anticipo",
+                           "descrizione": "Anticipo", "importo": 100})
+    t = calc(store).tfr()
+    a25 = t["anni"][0]
+    assert a25["quota"] == pytest.approx(a25["retribuzione_utile"] / 13.5, abs=0.01)
+    assert t["anni"][1]["anticipi"] == 100
+    assert calc(store).cedolino(2026, 3)["netto"] > calc(store).cedolino(2026, 3)["netto_ore"]
+
+
+def test_inps_trimestre(store):
+    q = calc(store).inps_trimestri(2026)[0]
+    assert q["scadenza"] == "2026-04-10"
+    assert q["quota_lavoratore"] == pytest.approx(q["ore"] * 0.50, abs=0.05)
+    assert q["totale"] == pytest.approx(q["ore"] * 1.98, abs=0.05)
+
+
+def test_pagamenti_e_saldo(store):
+    store.insert("pagamenti", {"lavoratore_id": store.lid, "data": "2026-12-05", "tipo": "stipendio",
+                               "riferimento": "2026-11", "importo": 190})
+    c = calc(store).cedolino(2026, 11)
+    assert c["da_pagare"] == pytest.approx(7.91)
+
+
+def test_backup_restore(store, tmp_path):
+    b = store.backup()
+    s2 = Store(str(tmp_path / "b.db"))
+    s2.restore(b)
+    assert len(s2.rows("voci")) == len(store.rows("voci"))
+    assert Calcolo(s2, store.lid, date(2026, 12, 8)).cedolino(2026, 11)["netto"] == pytest.approx(197.91)

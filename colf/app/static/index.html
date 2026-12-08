@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colf</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🧹 Colf</h1>
+  <select id="sel-lavoratore" hidden></select>
+  <nav id="tabs">
+    <button data-tab="panoramica" class="on">Panoramica</button>
+    <button data-tab="calendario">Calendario</button>
+    <button data-tab="cedolino">Cedolino</button>
+    <button data-tab="anno">Anno</button>
+    <button data-tab="lavoratore">Lavoratrice</button>
+    <button data-tab="impostazioni">Impostazioni</button>
+  </nav>
+</header>
+<main id="main"></main>
+<dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

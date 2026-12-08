@@ -1,0 +1,52 @@
+# Colf
+
+Gestione della collaboratrice domestica secondo il CCNL lavoro domestico. Si apre dalla barra laterale
+di Home Assistant (voce **Colf**).
+
+## Schede
+
+- **Panoramica**: arretrati da pagare, netto del mese, ferie residue, tredicesima, TFR, contributi da versare, avvisi.
+- **Calendario**: clicca un giorno per inserire ore lavorate, ferie, permessi, malattia o assenze non retribuite.
+  "Compila con orario contrattuale" riempie il mese con l'orario settimanale, saltando le festività.
+- **Cedolino**: prospetto paga del mese (lordo, trattenute, netto), pagamenti registrati, voci extra
+  (anticipo TFR, rimborsi), export PDF ed Excel.
+- **Anno**: riepilogo mensile, ferie, tredicesima, TFR, contributi trimestrali, festività; export PDF ed Excel.
+- **Lavoratrice**: anagrafica, orario, paghe e scatti di anzianità, rettifiche manuali.
+- **Impostazioni**: dati del datore, interruttori di ogni funzione, regole di calcolo, notifiche, tabelle INPS,
+  inflazione ISTAT per il TFR, backup e ripristino.
+
+## Regole di calcolo (modificabili)
+
+| Voce | Regola |
+|---|---|
+| Netto | lordo − ore retribuite × quota contributi a carico lavoratrice (INPS per fascia + Cassa Colf) |
+| Fascia INPS | paga oraria × 13/12 (comprende la tredicesima); oltre 24 h/settimana importo fisso |
+| Festività | 1/6 dell'orario settimanale per ogni festività nazionale e il patrono, anche se non è giorno di lavoro |
+| Festività lavorata | ore normali + maggiorazione 60% + festività |
+| Ferie | 26 giorni l'anno riproporzionati: ore settimanali × 26 / 6 l'anno |
+| Tredicesima | paga oraria × ore settimanali × 52 / 12 × mesi maturati / 12, nel cedolino di dicembre |
+| Mese maturato | almeno 15 giorni di servizio e meno di metà orario non retribuito |
+| TFR | retribuzione annua (compresa tredicesima, esclusa maggiorazione festiva) / 13,5 + rivalutazione 1,5% + 75% ISTAT |
+| Malattia | 50% i primi 3 giorni dell'evento, poi 100%; 8/10/15 giorni l'anno per anzianità fino a 6 mesi / 2 anni / oltre |
+| Contributi | trimestrali, entro il 10 di aprile, luglio, ottobre, gennaio |
+
+Le tabelle INPS vanno aggiornate ogni anno dalla circolare di gennaio/febbraio (Impostazioni → "Aggiungi anno").
+
+## Sensori creati (se attivi)
+
+`sensor.colf_<nome>_da_pagare`, `_mese_corrente`, `_ore_mese`, `_ferie_residue`, `_tredicesima`, `_tfr`, `_inps`.
+Si aggiornano ogni 10 minuti e dopo ogni modifica. Nota: sono sensori creati via API, non hanno un ID univoco
+e non si possono rinominare dall'interfaccia; tornano dopo il riavvio dell'add-on.
+
+## Notifiche
+
+Se "Servizio notifiche" è vuoto arrivano come notifica persistente in Home Assistant; altrimenti indica ad esempio
+`notify.mobile_app_iphone`. Ogni promemoria viene inviato una sola volta.
+
+## Dati e backup
+
+I dati sono in `/data/colf.db` e sono inclusi nei backup di Home Assistant. Da Impostazioni puoi scaricare un backup
+JSON e ripristinarlo.
+
+I calcoli sono un supporto: per casi particolari (cessazione, malattie lunghe, maternità) verifica con un CAF
+o un consulente del lavoro.

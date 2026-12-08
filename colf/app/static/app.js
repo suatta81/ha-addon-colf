@@ -1,0 +1,388 @@
+"use strict";
+// URL relativi: funzionano sotto l'Ingress di Home Assistant
+const S = { lid: null, lavoratori: [], set: null, meta: null, tab: "panoramica", anno: 0, mese: 0 };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = (x) => (x ?? 0).toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+const num = (x) => (x ?? 0).toLocaleString("it-IT", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const dt = (s) => s ? new Date(s + "T12:00").toLocaleDateString("it-IT") : "";
+const GG = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const GG_LUNGO = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
+
+async function api(path, opt = {}) {
+  const o = { ...opt };
+  if (o.body && !(o.body instanceof FormData)) { o.body = JSON.stringify(o.body); o.headers = { "Content-Type": "application/json" }; }
+  const r = await fetch("api/" + path, o);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast("Errore: " + (j.errore || r.status)); throw new Error(j.errore); }
+  return j;
+}
+const get = (p) => api(p);
+const put = (p, b) => api(p, { method: "PUT", body: b });
+const post = (p, b) => api(p, { method: "POST", body: b });
+const del = (p) => api(p, { method: "DELETE" });
+const L = (p) => `lavoratori/${S.lid}/${p}`;
+
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2500); }
+const ym = () => `anno=${S.anno}&mese=${S.mese}`;
+function navMese(d) { S.mese += d; if (S.mese < 1) { S.mese = 12; S.anno--; } if (S.mese > 12) { S.mese = 1; S.anno++; } render(); }
+function meseNav() {
+  return `<button class="b" onclick="navMese(-1)">‹</button><b style="min-width:130px;text-align:center">${S.meta.mesi[S.mese]} ${S.anno}</b><button class="b" onclick="navMese(1)">›</button>`;
+}
+function scarica(url) { window.location.href = "api/" + url; }
+
+// ---------------------------------------------------------------- dialoghi
+function dialogo(html, onOk) {
+  const dlg = $("#dlg"), f = $("#dlg-form");
+  f.innerHTML = html + `<div class="row" style="margin-top:14px"><span class="sp"></span><button class="b" value="annulla">Annulla</button><button class="b pri" value="ok">Salva</button></div>`;
+  f.onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    try { await onOk(new FormData(f)); dlg.close(); render(); } catch (err) { /* toast già mostrato */ }
+  };
+  dlg.showModal();
+}
+
+// ------------------------------------------------------------------ avvio
+async function init() {
+  S.meta = await get("meta");
+  const o = new Date(S.meta.oggi + "T12:00");
+  S.anno = o.getFullYear(); S.mese = o.getMonth() + 1;
+  document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  $("#sel-lavoratore").onchange = (e) => { S.lid = +e.target.value; render(); };
+  await ricarica();
+  render();
+}
+async function ricarica() {
+  S.set = await get("impostazioni");
+  S.lavoratori = await get("lavoratori");
+  if (!S.lavoratori.find((w) => w.id === S.lid)) S.lid = S.lavoratori[0]?.id ?? null;
+  const sel = $("#sel-lavoratore");
+  sel.hidden = !S.set.mod_multi || S.lavoratori.length < 2;
+  sel.innerHTML = S.lavoratori.map((w) => `<option value="${w.id}" ${w.id === S.lid ? "selected" : ""}>${esc(w.nome)} ${esc(w.cognome)}</option>`).join("");
+}
+
+async function render() {
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
+  const m = $("#main");
+  if (!S.lid && !["impostazioni", "lavoratore"].includes(S.tab)) S.tab = "lavoratore";
+  try { m.innerHTML = await VISTE[S.tab](); } catch (e) { m.innerHTML = `<div class="avviso">Errore: ${esc(e.message)}</div>`; }
+}
+
+// ------------------------------------------------------------- panoramica
+async function vPanoramica() {
+  const p = await get(L("panoramica"));
+  const s = S.set;
+  let h = p.avvisi.map((a) => `<div class="avviso">⚠️ ${esc(a)}</div>`).join("");
+  h += `<div class="grid">`;
+  h += kpi("Arretrati da pagare", eur(p.saldo.totale), p.saldo.mesi.length ? `${p.saldo.mesi.length} mesi non saldati` : "tutto pagato", p.saldo.totale > 0.01 ? "bad" : "ok");
+  if (p.mese_corrente) h += kpi(`Netto ${p.mese_corrente.titolo}`, eur(p.mese_corrente.netto), `${num(p.mese_corrente.ore_lavorate)} ore · entro il ${dt(p.mese_corrente.scadenza_pagamento)}`);
+  h += kpi("Ferie residue", `${num(p.ferie_residue)} h`, `≈ ${num(p.ferie_settimane)} settimane di lavoro`);
+  if (p.tredicesima) h += kpi(`Tredicesima ${p.tredicesima.anno}`, eur(p.tredicesima.maturata), `su ${eur(p.tredicesima.totale_anno)} dell'anno intero`);
+  if (p.tfr) h += kpi("TFR maturato", eur(p.tfr.fondo), `anticipo max 70%: ${eur(p.tfr.anticipo_max_70)}`);
+  if (p.permessi) h += kpi(`Permessi ${p.permessi.anno}`, `${num(p.permessi.residui)} h`, `usate ${num(p.permessi.usati)} su ${num(p.permessi.spettanti)}`);
+  h += `<div class="kpi"><div class="l">Paga oraria lorda</div><div class="v">${eur(p.paga.paga_oraria)}</div><div class="s">${esc(p.lavoratore.ore_settimanali)} ore/settimana</div></div>`;
+  h += `</div>`;
+  if (p.saldo.mesi.length) {
+    h += `<div class="card"><h3>Da pagare</h3><table><tr><th>Mese</th><th class="n">Netto dovuto</th><th class="n">Pagato</th><th class="n">Differenza</th><th>Scadenza</th><th></th></tr>`;
+    h += p.saldo.mesi.map((m) => `<tr><td><a href="#" onclick="apriCedolino('${m.riferimento}');return false">${esc(m.titolo)}</a></td><td class="n">${eur(m.netto)}</td><td class="n">${eur(m.pagato)}</td><td class="n"><b>${eur(m.da_pagare)}</b></td><td>${dt(m.scadenza)}</td><td>${m.da_pagare > 0 ? `<button class="b sm" onclick="dlgPagamento('stipendio','${m.riferimento}',${m.da_pagare})">Registra pagamento</button>` : ""}</td></tr>`).join("");
+    h += `</table><p class="small muted">Le differenze dei mesi passati nascono quasi sempre da festività o tredicesima non pagate: controlla il cedolino del mese.</p></div>`;
+  }
+  if (p.inps_da_pagare?.length) {
+    h += `<div class="card"><h3>Contributi da versare</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">Totale</th><th>Scadenza</th><th></th></tr>`;
+    h += p.inps_da_pagare.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.totale - q.pagato)}</td><td>${dt(q.scadenza)}</td><td><button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${(q.totale - q.pagato).toFixed(2)})">Segna versato</button></td></tr>`).join("");
+    h += `</table></div>`;
+  }
+  return h;
+}
+const kpi = (l, v, s, cls = "") => `<div class="kpi ${cls}"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="s">${esc(s || "")}</div></div>`;
+function apriCedolino(rif) { const [a, m] = rif.split("-"); S.anno = +a; S.mese = +m; S.tab = "cedolino"; render(); }
+
+function dlgPagamento(tipo, rif, importo) {
+  dialogo(`<h3>Registra ${tipo === "inps" ? "versamento contributi" : "pagamento"} – ${esc(rif)}</h3>
+    <div class="form"><label class="f">Data<input type="date" name="data" value="${S.meta.oggi}" required></label>
+    <label class="f">Importo (€)<input type="number" step="0.01" name="importo" value="${importo}" required></label>
+    <label class="f" style="grid-column:1/-1">Nota<input name="nota"></label></div>`,
+    (f) => post(L("pagamenti"), { tipo, riferimento: rif, data: f.get("data"), importo: +f.get("importo"), nota: f.get("nota") }));
+}
+
+// ------------------------------------------------------------- calendario
+async function vCalendario() {
+  const c = await get(L(`calendario?${ym()}`));
+  const tipi = S.meta.tipi_voce;
+  let h = `<div class="row">${meseNav()}<span class="sp"></span>
+    <button class="b" onclick="compila(false)">Compila con orario contrattuale</button>
+    <button class="b" onclick="apriCedolino('${S.anno}-${String(S.mese).padStart(2, "0")}')">Vai al cedolino</button></div>`;
+  h += `<div class="cal">` + GG.map((g) => `<div class="h">${g}</div>`).join("");
+  const primo = new Date(c.giorni[0].data + "T12:00");
+  for (let i = 0; i < (primo.getDay() + 6) % 7; i++) h += `<div></div>`;
+  for (const g of c.giorni) {
+    const n = +g.data.slice(8);
+    const fest = g.festivita && S.set.mod_festivita;
+    const cls = ["day", !g.in_servizio && "off", fest && "fest", g.data === S.meta.oggi && "today"].filter(Boolean).join(" ");
+    let pills = Object.entries(g.voci).map(([t, o]) => t === "festivita_esclusa" ? `<span class="pill p-${t}">fest. esclusa</span>` : `<span class="pill p-${t}">${esc(etichetta(t))} ${num(o)}h</span>`).join("");
+    h += `<div class="${cls}" ${g.in_servizio ? `onclick='dlgGiorno(${JSON.stringify(g).replace(/'/g, "&#39;")})'` : ""}>
+      <div class="num">${n}${g.previste ? `<span class="prev">${num(g.previste)}h</span>` : ""}</div>
+      ${fest ? `<div class="fn">${esc(g.festivita)}</div>` : ""}${pills}${g.nota ? `<div class="fn">📝 ${esc(g.nota)}</div>` : ""}</div>`;
+  }
+  h += `</div>`;
+  if (c.cedolino) {
+    const k = c.cedolino;
+    h += `<div class="grid" style="margin-top:14px">${kpi("Ore lavorate", num(k.ore_lavorate))}${kpi("Lordo", eur(k.lordo))}${kpi("Netto da pagare", eur(k.netto), "entro il " + dt(k.scadenza_pagamento))}${kpi("Pagato", eur(k.pagato), "", k.da_pagare > 0.01 ? "bad" : "ok")}</div>`;
+  }
+  h += `<p class="small muted">Clicca su un giorno per inserire ore lavorate, ferie, malattia, permessi o assenze. In alto a destra di ogni giorno le ore previste da contratto.
+    ${tipiLegenda(tipi)}</p>`;
+  return h;
+}
+const etichetta = (t) => ({ lavoro: "Lavoro", ferie: "Ferie", malattia: "Malattia", permesso: "Permesso", non_retribuito: "Non retr." }[t] || t);
+const tipiLegenda = () => ["lavoro", "ferie", "malattia", "permesso", "non_retribuito"].map((t) => `<span class="pill p-${t}">${etichetta(t)}</span>`).join("") + (S.set.mod_festivita ? `<span class="pill p-fest">Festività</span>` : "");
+
+function tipiAttivi() {
+  return ["lavoro", "ferie", "permesso", "malattia", "non_retribuito"].filter((t) =>!(t === "malattia" && !S.set.mod_malattia) && !(t === "permesso" && !S.set.mod_permessi));
+}
+function dlgGiorno(g) {
+  const d = new Date(g.data + "T12:00");
+  let h = `<h3>${GG_LUNGO[(d.getDay() + 6) % 7]} ${dt(g.data)}${g.festivita ? " – " + esc(g.festivita) : ""}</h3>`;
+  if (g.festivita && S.set.mod_festivita) h += `<p class="small muted">Festività: viene pagata in automatico (1/6 dell'orario settimanale). Se lavora, le ore hanno la maggiorazione del ${S.set.maggiorazione_festiva_pct}%.</p>`;
+  h += `<div class="row"><button type="button" class="b sm" onclick="this.form.lavoro.value=${g.previste || 0}">Giornata standard (${num(g.previste)} h)</button>
+        <button type="button" class="b sm" onclick="this.form.ferie.value=${g.previste || 0};this.form.lavoro.value=''">Tutto ferie</button>
+        <button type="button" class="b sm" onclick="[...this.form.querySelectorAll('input[type=number]')].forEach(i=>i.value='')">Svuota</button></div>`;
+  h += `<div class="form">` + tipiAttivi().map((t) => `<label class="f">${esc(S.meta.tipi_voce[t])} (ore)<input type="number" step="0.25" min="0" name="${t}" value="${g.voci[t] ?? ""}"></label>`).join("") + `</div>`;
+  if (g.festivita && S.set.mod_festivita) h += `<label class="sw"><input type="checkbox" name="festivita_esclusa" ${"festivita_esclusa" in g.voci ? "checked" : ""}><span>Non pagare questa festività<div class="d">Solo se cade in un periodo di assenza non retribuita.</div></span></label>`;
+  h += `<label class="f" style="margin-top:8px">Nota<input name="nota" value="${esc(g.nota || "")}"></label>`;
+  dialogo(h, (f) => {
+    const voci = {};
+    for (const t of tipiAttivi()) { const v = parseFloat(f.get(t)); if (v > 0) voci[t] = { ore: v, nota: f.get("nota") || null }; }
+    if (f.get("festivita_esclusa")) voci.festivita_esclusa = { ore: 1, nota: f.get("nota") || null };
+    if (!Object.keys(voci).length && f.get("nota")) toast("La nota si salva solo insieme a delle ore");
+    return put(L(`giorno/${g.data}`), voci);
+  });
+}
+async function compila(sovrascrivi) {
+  const r = await post(L("compila"), { anno: S.anno, mese: S.mese, sovrascrivi });
+  toast(`Compilati ${r.compilati} giorni (festività e giorni già compilati saltati)`);
+  render();
+}
+
+// --------------------------------------------------------------- cedolino
+async function vCedolino() {
+  const c = await get(L(`cedolino?${ym()}`));
+  let h = `<div class="row">${meseNav()}<span class="sp"></span>
+    <button class="b" onclick="scarica(L('export/cedolino.pdf?${ym()}'))">⬇ PDF</button>
+    <button class="b" onclick="scarica(L('export/cedolino.xlsx?${ym()}'))">⬇ Excel</button></div>`;
+  h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table><tr><th>Voce</th><th class="n">Ore</th><th class="n">Tariffa</th><th class="n">Importo</th></tr>`;
+  h += c.righe.map((r) => `<tr><td>${esc(r.descrizione)}</td><td class="n">${num(r.ore)}</td><td class="n">${r.tariffa ? eur(r.tariffa) : ""}</td><td class="n">${eur(r.importo)}</td></tr>`).join("");
+  if (!c.righe.length) h += `<tr><td colspan="4" class="muted">Nessuna ora registrata: compila il calendario.</td></tr>`;
+  h += `<tr class="tot"><td>Totale lordo</td><td></td><td></td><td class="n">${eur(c.lordo)}</td></tr>`;
+  if (c.trattenuta_inps) h += `<tr><td>Trattenuta contributi a carico lavoratrice <span class="muted small">(${num(c.ore_retribuite_inps)} ore)</span></td><td></td><td></td><td class="n">${eur(-c.trattenuta_inps)}</td></tr>`;
+  h += `<tr><td>Netto ore</td><td></td><td></td><td class="n">${eur(c.netto_ore)}</td></tr>`;
+  h += c.non_soggette.map((x) => `<tr><td>${esc(x.descrizione)} ${x.id ? `<button class="b sm del" onclick="eliminaExtra(${x.id})">✕</button>` : ""}</td><td></td><td></td><td class="n">${eur(x.importo)}</td></tr>`).join("");
+  h += `<tr class="tot"><td>NETTO DA PAGARE</td><td></td><td></td><td class="n">${eur(c.netto)}</td></tr>`;
+  h += `<tr><td>Già pagato</td><td></td><td></td><td class="n">${eur(c.pagato)}</td></tr>`;
+  h += `<tr class="tot"><td>Resta da pagare</td><td></td><td></td><td class="n" style="color:${c.da_pagare > 0.01 ? "var(--bad)" : "var(--ok)"}">${eur(c.da_pagare)}</td></tr></table>
+    <div class="row" style="margin-top:12px"><button class="b pri" onclick="dlgPagamento('stipendio','${c.riferimento}',${Math.max(c.da_pagare, 0)})">Registra pagamento</button>
+    <button class="b" onclick="dlgExtra()">Aggiungi voce (anticipo TFR, rimborso…)</button>
+    <span class="sp"></span><span class="muted small">Pagamento entro il ${dt(c.scadenza_pagamento)}</span></div></div>`;
+  if (c.pagamenti.length) {
+    h += `<div class="card"><h3>Pagamenti registrati</h3><table><tr><th>Data</th><th class="n">Importo</th><th>Nota</th><th></th></tr>`;
+    h += c.pagamenti.map((p) => `<tr><td>${dt(p.data)}</td><td class="n">${eur(p.importo)}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`).join("") + `</table></div>`;
+  }
+  return h;
+}
+async function eliminaExtra(id) { if (confirm("Eliminare la voce?")) { await del(`extra/${id}`); render(); } }
+async function eliminaPag(id) { if (confirm("Eliminare il pagamento?")) { await del(`pagamenti/${id}`); render(); } }
+function dlgExtra() {
+  const tipi = Object.entries(S.meta.tipi_extra).filter(([t]) => !(t.startsWith("tfr") && !S.set.mod_tfr));
+  dialogo(`<h3>Nuova voce nel cedolino di ${S.meta.mesi[S.mese]} ${S.anno}</h3><div class="form">
+    <label class="f">Tipo<select name="tipo">${tipi.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+    <label class="f">Importo (€)<input type="number" step="0.01" name="importo" required></label>
+    <label class="f" style="grid-column:1/-1">Descrizione<input name="descrizione" placeholder="es. Anticipo TFR 2026"></label></div>
+    <p class="small muted">Queste voci non hanno trattenute. L'anticipo TFR viene scalato dal fondo TFR.</p>`,
+    (f) => post(L("extra"), { anno: S.anno, mese: S.mese, tipo: f.get("tipo"), importo: +f.get("importo"), descrizione: f.get("descrizione") || S.meta.tipi_extra[f.get("tipo")] }));
+}
+
+// ------------------------------------------------------------------- anno
+async function vAnno() {
+  const a = await get(L(`anno?anno=${S.anno}`));
+  const s = S.set;
+  let h = `<div class="row"><button class="b" onclick="S.anno--;render()">‹</button><b style="min-width:60px;text-align:center">${S.anno}</b><button class="b" onclick="S.anno++;render()">›</button><span class="sp"></span>
+    <button class="b" onclick="scarica(L('export/anno.pdf?anno=${S.anno}'))">⬇ PDF riepilogo</button>
+    <button class="b" onclick="scarica(L('export/anno.xlsx?anno=${S.anno}'))">⬇ Excel completo</button></div>`;
+  h += `<div class="card"><h3>Mesi</h3><table><tr><th>Mese</th><th class="n">Ore</th><th class="n">Lordo</th><th class="n">Trattenute</th><th class="n">13ª / extra</th><th class="n">Netto</th><th class="n">Pagato</th><th class="n">Da pagare</th></tr>`;
+  h += a.mesi.map((m) => `<tr><td><a href="#" onclick="apriCedolino('${S.anno}-${String(m.mese).padStart(2, "0")}');return false">${esc(m.titolo)}</a></td><td class="n">${num(m.ore_lavorate)}</td><td class="n">${eur(m.lordo)}</td><td class="n">${eur(m.trattenuta_inps)}</td><td class="n">${eur(m.non_soggette)}</td><td class="n">${eur(m.netto)}</td><td class="n">${eur(m.pagato)}</td><td class="n">${eur(m.da_pagare)}</td></tr>`).join("");
+  const t = a.totali;
+  h += `<tr class="tot"><td>Totale</td><td class="n">${num(t.ore_lavorate)}</td><td class="n">${eur(t.lordo)}</td><td class="n">${eur(t.trattenuta_inps)}</td><td class="n">${eur(t.non_soggette)}</td><td class="n">${eur(t.netto)}</td><td class="n">${eur(t.pagato)}</td><td class="n">${eur(t.da_pagare)}</td></tr></table></div>`;
+  h += `<div class="card"><h3>Ferie (ore)</h3><table><tr><th>Mese</th><th class="n">Maturate</th><th class="n">Godute</th><th class="n">Rettifiche</th><th class="n">Residuo</th><th>Note</th></tr>`;
+  h += a.ferie.mesi.map((m) => `<tr><td>${esc(m.titolo)}</td><td class="n">${num(m.maturate)}</td><td class="n">${num(m.godute)}</td><td class="n">${m.rettifiche ? num(m.rettifiche) : ""}</td><td class="n">${num(m.residuo)}</td><td class="small muted">${esc(m.motivo)}</td></tr>`).join("");
+  h += `</table><p class="small muted">Spettano ${num(a.ferie.ore_annue)} ore l'anno (${s.ferie_giorni_annui} giorni riproporzionati), cioè ${num(a.ferie.maturazione_mensile)} al mese.</p></div>`;
+  if (s.mod_tredicesima) {
+    h += `<div class="card"><h3>Tredicesima ${S.anno}: ${eur(a.tredicesima)}</h3><p class="small muted">Formula: paga oraria × ore settimanali × 52 / 12 × mesi maturati / 12. ${s.tredicesima_in_dicembre ? "Inserita in automatico nel cedolino di dicembre." : "Non inserita in automatico: aggiungila come voce nel cedolino."}</p>
+      <div class="small">${a.tredicesima_mesi.map((m) => `${S.meta.mesi[m.mese].slice(0, 3)} ${eur(m.rateo)}`).join(" · ")}</div></div>`;
+  }
+  if (s.mod_tfr && a.tfr) {
+    h += `<div class="card"><h3>TFR</h3><table><tr><th>Anno</th><th class="n">Fondo inizio</th><th class="n">Retribuzione utile</th><th class="n">Quota /13,5</th><th class="n">Rivalutazione</th><th class="n">Anticipi</th><th class="n">Fondo fine</th></tr>`;
+    h += a.tfr.anni.map((x) => `<tr><td>${x.anno}${x.parziale ? " <span class='muted small'>(in corso)</span>" : ""}</td><td class="n">${eur(x.fondo_inizio)}</td><td class="n">${eur(x.retribuzione_utile)}</td><td class="n">${eur(x.quota)}</td><td class="n">${eur(x.rivalutazione)} <span class="muted small">${num(x.coefficiente_pct)}%${x.istat_mancante ? "⚠️" : ""}</span></td><td class="n">${eur(x.anticipi)}</td><td class="n"><b>${eur(x.fondo_fine)}</b></td></tr>`).join("");
+    h += `</table><p class="small muted">Anticipo massimo (70%): ${eur(a.tfr.anticipo_max_70)}. Rivalutazione = 1,5% + 75% dell'inflazione ISTAT (da inserire in Impostazioni).</p></div>`;
+  }
+  if (a.inps.length) {
+    h += `<div class="card"><h3>Contributi trimestrali</h3><table><tr><th>Trimestre</th><th class="n">Ore</th><th class="n">Totale</th><th class="n">Lavoratrice</th><th class="n">Datore</th><th>Scadenza</th><th class="n">Versato</th><th></th></tr>`;
+    h += a.inps.map((q) => `<tr><td>${q.riferimento}</td><td class="n">${num(q.ore)}</td><td class="n">${eur(q.totale)}</td><td class="n">${eur(q.quota_lavoratore)}</td><td class="n">${eur(q.quota_datore)}</td><td>${dt(q.scadenza)}</td><td class="n">${eur(q.pagato)}</td><td>${q.ore && q.pagato < q.totale - 0.01 ? `<button class="b sm" onclick="dlgPagamento('inps','${q.riferimento}',${(q.totale - q.pagato).toFixed(2)})">Segna versato</button>` : ""}</td></tr>`).join("");
+    h += `</table><p class="small muted">Ore da dichiarare nel bollettino: ore retribuite (lavoro, ferie, festività, permessi, malattia).</p></div>`;
+  }
+  if (s.mod_festivita) {
+    h += `<div class="card"><h3>Festività ${S.anno}</h3><table><tr><th>Data</th><th>Giorno</th><th>Festività</th><th>Stato</th></tr>`;
+    h += a.festivita.map((f) => `<tr><td>${dt(f.data)}</td><td>${f.giorno}</td><td>${esc(f.nome)}</td><td>${f.esclusa ? "non pagata" : f.lavorata ? `lavorata (+${s.maggiorazione_festiva_pct}%)` : "pagata 1/6"}</td></tr>`).join("") + `</table></div>`;
+  }
+  if (s.mod_permessi) h += `<div class="card"><h3>Permessi retribuiti ${S.anno}</h3>Usate ${num(a.permessi.usati)} ore su ${num(a.permessi.spettanti)} · residue ${num(a.permessi.residui)}</div>`;
+  return h;
+}
+
+// ------------------------------------------------------------- lavoratore
+async function vLavoratore() {
+  const w = S.lavoratori.find((x) => x.id === S.lid);
+  let h = "";
+  if (!w || S._nuovo) return formLavoratore(null);
+  h += formLavoratore(w);
+  const paghe = await get(L("paghe"));
+  h += `<div class="card"><h3>Paghe e scatti</h3><table><tr><th>Dal</th><th class="n">Paga oraria lorda</th><th class="n">Paga base</th><th class="n">Superminimo</th><th class="n">Netto fisso</th><th>Nota</th><th></th></tr>`;
+  h += paghe.map((p) => `<tr><td>${dt(p.dal)}</td><td class="n">${eur(p.paga_oraria)}</td><td class="n">${p.paga_base ? eur(p.paga_base) : ""}</td><td class="n">${p.superminimo ? eur(p.superminimo) : ""}</td><td class="n">${p.netto_fisso ? eur(p.netto_fisso) : ""}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="delRiga('paghe',${p.id})">✕</button></td></tr>`).join("");
+  h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgPaga()">Aggiungi paga / scatto</button></div>
+    <p class="small muted">Ogni riga vale dalla data indicata. "Netto fisso" è facoltativo: se lo compili, la trattenuta diventa lordo − netto invece di quella calcolata dalle tabelle INPS.</p></div>`;
+  const rett = await get(L("rettifiche"));
+  h += `<div class="card"><h3>Rettifiche manuali</h3><table><tr><th>Data</th><th>Tipo</th><th class="n">Valore</th><th>Nota</th><th></th></tr>`;
+  h += rett.map((r) => `<tr><td>${dt(r.data)}</td><td>${esc(TIPI_RETT[r.tipo] || r.tipo)}</td><td class="n">${num(r.valore)}</td><td>${esc(r.nota)}</td><td><button class="b sm del" onclick="delRiga('rettifiche',${r.id})">✕</button></td></tr>`).join("");
+  h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgRettifica()">Aggiungi rettifica</button></div>
+    <p class="small muted">Per allineare saldi iniziali o correzioni (es. ferie concesse in più, TFR già liquidato fuori dall'app).</p></div>`;
+  if (S.set.mod_multi) h += `<div class="row"><button class="b" onclick="S._nuovo=true;render()">+ Nuovo lavoratore</button><span class="sp"></span><button class="b del" onclick="eliminaLav()">Elimina questo lavoratore</button></div>`;
+  return h;
+}
+const TIPI_RETT = { ferie_ore: "Ferie (ore, + o −)", permessi_ore: "Permessi (ore, + o −)", tfr_fondo: "Fondo TFR (€, + o −)" };
+function formLavoratore(w) {
+  const o = w ? JSON.parse(w.orario || "{}") : { 3: 5 };
+  const v = (k, d = "") => esc(w?.[k] ?? d);
+  return `<div class="card"><h3>${w ? "Dati lavoratrice" : "Nuovo lavoratore"}</h3><form id="f-lav" onsubmit="salvaLav(event,${w?.id ?? "null"})"><div class="form">
+    <label class="f">Nome<input name="nome" value="${v("nome")}" required></label>
+    <label class="f">Cognome<input name="cognome" value="${v("cognome")}" required></label>
+    <label class="f">Codice fiscale<input name="cf" value="${v("cf")}"></label>
+    <label class="f">Indirizzo<input name="indirizzo" value="${v("indirizzo")}"></label>
+    <label class="f">Data assunzione<input type="date" name="data_assunzione" value="${v("data_assunzione")}" required></label>
+    <label class="f">Data cessazione<input type="date" name="data_cessazione" value="${v("data_cessazione")}"></label>
+    <label class="f">Livello CCNL<input name="livello" value="${v("livello", "B")}"></label>
+    <label class="f">Mansione<input name="mansione" value="${v("mansione")}"></label>
+    <label class="f">Ore settimanali<input type="number" step="0.25" name="ore_settimanali" value="${v("ore_settimanali", 5)}" required></label>
+    ${w ? "" : `<label class="f">Paga oraria lorda (€)<input type="number" step="0.01" name="paga_oraria" value="10" required></label>`}
+    <label class="f">Patrono (MM-GG)<input name="patrono" value="${v("patrono", "06-29")}" placeholder="06-29"></label>
+    <label class="f">Nome patrono<input name="nome_patrono" value="${v("nome_patrono", "Santi Pietro e Paolo")}"></label></div>
+    <h3>Orario settimanale (ore per giorno)</h3><div class="row">${GG.map((g, i) => `<label class="f">${g}<input type="number" step="0.25" min="0" style="width:70px" name="o${i}" value="${o[i] ?? ""}"></label>`).join("")}</div>
+    <label class="f">Note<textarea name="note" rows="2">${v("note")}</textarea></label>
+    <div class="row" style="margin-top:10px"><button class="b pri">Salva</button>${S._nuovo ? `<button type="button" class="b" onclick="S._nuovo=false;render()">Annulla</button>` : ""}</div></form></div>`;
+}
+async function salvaLav(e, id) {
+  e.preventDefault();
+  const f = new FormData(e.target), d = Object.fromEntries(f);
+  d.orario = {}; for (let i = 0; i < 7; i++) { const x = parseFloat(d["o" + i]); if (x > 0) d.orario[i] = x; delete d["o" + i]; }
+  d.ore_settimanali = +d.ore_settimanali; d.data_cessazione = d.data_cessazione || null;
+  if (id) await put(`lavoratori/${id}`, d); else { d.paga_oraria = +d.paga_oraria; const r = await post("lavoratori", d); S.lid = r.id; S._nuovo = false; }
+  toast("Salvato"); await ricarica(); render();
+}
+async function eliminaLav() { if (confirm("Eliminare il lavoratore e TUTTI i suoi dati?")) { await del(`lavoratori/${S.lid}`); S.lid = null; await ricarica(); render(); } }
+async function delRiga(t, id) { if (confirm("Eliminare?")) { await del(`${t}/${id}`); render(); } }
+function dlgPaga() {
+  dialogo(`<h3>Nuova paga</h3><div class="form">
+    <label class="f">Valida dal<input type="date" name="dal" required></label>
+    <label class="f">Paga oraria lorda (€)<input type="number" step="0.01" name="paga_oraria" required></label>
+    <label class="f">Paga base minima (€)<input type="number" step="0.01" name="paga_base"></label>
+    <label class="f">Superminimo (€)<input type="number" step="0.01" name="superminimo"></label>
+    <label class="f">Netto fisso orario (€, facoltativo)<input type="number" step="0.01" name="netto_fisso"></label>
+    <label class="f">Nota<input name="nota" placeholder="es. scatto anzianità"></label></div>`,
+    (f) => post(L("paghe"), { dal: f.get("dal"), paga_oraria: +f.get("paga_oraria"), paga_base: +f.get("paga_base") || null, superminimo: +f.get("superminimo") || null, netto_fisso: +f.get("netto_fisso") || null, nota: f.get("nota") }));
+}
+function dlgRettifica() {
+  dialogo(`<h3>Nuova rettifica</h3><div class="form">
+    <label class="f">Data<input type="date" name="data" value="${S.meta.oggi}" required></label>
+    <label class="f">Tipo<select name="tipo">${Object.entries(TIPI_RETT).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+    <label class="f">Valore<input type="number" step="0.01" name="valore" required></label>
+    <label class="f">Nota<input name="nota"></label></div>`,
+    (f) => post(L("rettifiche"), { data: f.get("data"), tipo: f.get("tipo"), valore: +f.get("valore"), nota: f.get("nota") }));
+}
+
+// ----------------------------------------------------------- impostazioni
+const MODULI = [
+  ["mod_festivita", "Festività retribuite automatiche", "Paga ogni festività nazionale e il patrono (1/6 dell'orario settimanale), anche se non cade nel giorno di lavoro."],
+  ["mod_inps", "Contributi INPS", "Calcola la trattenuta a carico della lavoratrice e il bollettino trimestrale."],
+  ["mod_cassa_colf", "Cassa Colf", "Aggiunge il contributo di assistenza contrattuale (Cas.Sa.Colf)."],
+  ["mod_tredicesima", "Tredicesima", "Matura ogni mese e si paga a dicembre."],
+  ["mod_tfr", "TFR", "Accantonamento annuo, rivalutazione, anticipi."],
+  ["mod_malattia", "Malattia", "Giorni a carico del datore: 50% i primi 3, poi 100%, con tetto annuo per anzianità."],
+  ["mod_permessi", "Permessi retribuiti", "Monte ore annuo di permessi pagati."],
+  ["mod_multi", "Più lavoratori", "Gestisci più colf/badanti con un selettore in alto."],
+  ["mod_sensori", "Sensori in Home Assistant", "Crea sensori come ferie residue, arretrati, TFR, prossimo INPS."],
+  ["mod_notifiche", "Notifiche", "Promemoria per stipendio, tredicesima, contributi e ferie."],
+];
+const REGOLE = [
+  ["tredicesima_in_dicembre", "Tredicesima nel cedolino di dicembre", "Se spento, aggiungila a mano come voce."],
+  ["festa_4_ottobre", "San Francesco (4 ottobre) festivo dal 2026", "Legge 151/2025."],
+  ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
+  ["sospendi_maturazione_non_retribuito", "Le assenze non retribuite sospendono la maturazione", "Un mese con almeno metà orario non retribuito non matura ferie, tredicesima e festività."],
+];
+const NOTIF = [["notif_stipendio", "Stipendio da pagare"], ["notif_tredicesima", "Tredicesima (dal 10 dicembre)"], ["notif_inps", "Scadenza contributi"], ["notif_ferie", "Ferie da smaltire (novembre)"]];
+
+async function vImpostazioni() {
+  const s = S.set;
+  const sw = ([k, t, d]) => `<label class="sw"><input type="checkbox" data-k="${k}" ${s[k] ? "checked" : ""} onchange="salvaSet({${k}:this.checked})"><span><b>${t}</b>${d ? `<div class="d">${d}</div>` : ""}</span></label>`;
+  const inp = (k, t, type = "text", extra = "") => `<label class="f">${t}<input type="${type}" ${extra} value="${esc(s[k])}" onchange="salvaSet({${k}:${type === "number" ? "+this.value" : "this.value"}})"></label>`;
+  let h = `<div class="card"><h3>Datore di lavoro</h3><div class="form">${inp("datore_nome", "Nome e cognome")}${inp("datore_indirizzo", "Indirizzo")}${inp("datore_cf", "Codice fiscale")}</div></div>`;
+  h += `<div class="card"><h3>Funzioni</h3>${MODULI.map(sw).join("")}</div>`;
+  h += `<div class="card"><h3>Regole di calcolo</h3>${REGOLE.map(sw).join("")}<div class="form" style="margin-top:10px">
+    ${inp("maggiorazione_festiva_pct", "Maggiorazione ore festive (%)", "number")}${inp("ferie_giorni_annui", "Giorni di ferie annui (CCNL)", "number")}
+    ${inp("permessi_ore_annue", "Ore permessi retribuiti/anno", "number", 'step="0.5"')}${inp("malattia_pct_primi3", "Malattia: % primi 3 giorni", "number")}
+    ${inp("giorno_pagamento", "Stipendio entro il giorno", "number", 'min="1" max="28"')}</div>
+    <p class="small muted">Malattia pagata per anno: ${s.malattia_giorni.map(([m, g]) => m ? `fino a ${m} mesi di anzianità ${g} giorni` : `oltre ${g} giorni`).join(", ")}.</p></div>`;
+  if (s.mod_notifiche) {
+    h += `<div class="card"><h3>Notifiche</h3>${NOTIF.map(([k, t]) => sw([k, t])).join("")}<div class="form" style="margin-top:10px">
+      ${inp("notify_service", "Servizio notifiche (es. notify.mobile_app_iphone)", "text", 'placeholder="vuoto = notifica in HA"')}
+      ${inp("notifica_ora", "Ora del controllo giornaliero", "number", 'min="0" max="23"')}${inp("inps_giorni_preavviso", "Preavviso contributi (giorni)", "number")}</div>
+      <div class="row" style="margin-top:10px"><button class="b" onclick="post('notifica-test',{}).then(()=>toast('Notifica inviata'))">Invia notifica di prova</button>
+      ${S.meta.ha ? "" : `<span class="small muted">Home Assistant non collegato (modalità sviluppo)</span>`}</div></div>`;
+  }
+  if (s.mod_inps) {
+    const anni = Object.keys(s.inps_tabelle).sort();
+    h += `<div class="card"><h3>Tabelle contributi INPS (tempo indeterminato, con CUAF)</h3>`;
+    for (const a of anni) {
+      const t = s.inps_tabelle[a];
+      h += `<h3>${a} <span class="small muted">${esc(t.nota || "")}</span></h3><table><tr><th>Retribuzione oraria effettiva fino a</th><th class="n">Contributo totale €/h</th><th class="n">di cui lavoratrice €/h</th></tr>`;
+      t.fasce.forEach((f, i) => { h += `<tr><td>${f[0] == null ? "oltre" : `<input type="number" step="0.01" value="${f[0]}" onchange="setFascia('${a}',${i},0,this.value)">`}</td><td class="n"><input type="number" step="0.01" value="${f[1]}" onchange="setFascia('${a}',${i},1,this.value)"></td><td class="n"><input type="number" step="0.01" value="${f[2]}" onchange="setFascia('${a}',${i},2,this.value)"></td></tr>`; });
+      h += `<tr><td>Oltre 24 ore settimanali</td><td class="n"><input type="number" step="0.01" value="${t.oltre24[0]}" onchange="setFascia('${a}','o',0,this.value)"></td><td class="n"><input type="number" step="0.01" value="${t.oltre24[1]}" onchange="setFascia('${a}','o',1,this.value)"></td></tr></table>`;
+    }
+    h += `<div class="row" style="margin-top:10px"><button class="b" onclick="nuovoAnnoInps()">Aggiungi anno (copia l'ultimo)</button></div>
+      <p class="small muted">La fascia si sceglie sulla paga oraria × 13/12 (comprende la tredicesima). Aggiorna ogni anno dalla circolare INPS di gennaio/febbraio.</p></div>`;
+  }
+  if (s.mod_cassa_colf) h += `<div class="card"><h3>Cassa Colf</h3><div class="form"><label class="f">Totale €/h<input type="number" step="0.01" value="${s.cassa_colf.totale}" onchange="S.set.cassa_colf.totale=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label><label class="f">di cui lavoratrice €/h<input type="number" step="0.01" value="${s.cassa_colf.lavoratore}" onchange="S.set.cassa_colf.lavoratore=+this.value;salvaSet({cassa_colf:S.set.cassa_colf})"></label></div></div>`;
+  if (s.mod_tfr) {
+    const y0 = 2025, y1 = new Date(S.meta.oggi).getFullYear();
+    h += `<div class="card"><h3>Inflazione ISTAT per la rivalutazione del TFR (%)</h3><div class="row">`;
+    for (let y = y0; y <= y1; y++) h += `<label class="f">${y}<input type="number" step="0.01" style="width:90px" value="${s.istat_tfr[y] ?? ""}" onchange="setIstat(${y},this.value)"></label>`;
+    h += `</div><p class="small muted">Variazione indice FOI dicembre su dicembre (pubblicata dall'ISTAT a gennaio). Vuoto = solo 1,5% fisso.</p></div>`;
+  }
+  h += `<div class="card"><h3>Backup</h3><div class="row"><button class="b" onclick="scarica('backup')">⬇ Scarica backup (JSON)</button>
+    <label class="b">⬆ Ripristina da file<input type="file" accept=".json" hidden onchange="ripristina(this.files[0])"></label></div>
+    <p class="small muted">Il ripristino sostituisce tutti i dati attuali. Anche i backup di Home Assistant includono i dati dell'add-on.</p></div>`;
+  return h;
+}
+async function salvaSet(d) { S.set = await put("impostazioni", d); toast("Impostazione salvata"); await ricarica(); if (Object.keys(d).some((k) => k.startsWith("mod_"))) render(); }
+function setFascia(a, i, j, v) { const t = S.set.inps_tabelle[a]; if (i === "o") t.oltre24[j] = +v; else t.fasce[i][j] = +v; salvaSet({ inps_tabelle: S.set.inps_tabelle }); }
+function setIstat(y, v) { if (v === "") delete S.set.istat_tfr[y]; else S.set.istat_tfr[y] = +v; salvaSet({ istat_tfr: S.set.istat_tfr }); }
+async function nuovoAnnoInps() {
+  const t = S.set.inps_tabelle, anni = Object.keys(t).sort(), ult = anni[anni.length - 1];
+  const nuovo = String(+ult + 1); t[nuovo] = JSON.parse(JSON.stringify(t[ult])); t[nuovo].nota = "copiata dal " + ult + ": aggiornare";
+  await salvaSet({ inps_tabelle: t }); render();
+}
+async function ripristina(file) {
+  if (!file || !confirm("Sostituire TUTTI i dati con quelli del file?")) return;
+  const fd = new FormData(); fd.append("file", file);
+  const r = await api("ripristina", { method: "POST", body: fd });
+  toast(`Ripristinato (${r.lavoratori} lavoratori)`); S.lid = null; await ricarica(); S.tab = "panoramica"; render();
+}
+
+const VISTE = { panoramica: vPanoramica, calendario: vCalendario, cedolino: vCedolino, anno: vAnno, lavoratore: vLavoratore, impostazioni: vImpostazioni };
+init();
