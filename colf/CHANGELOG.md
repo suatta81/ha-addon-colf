@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+- **Controllo accesso** dalla scheda Configurazione dell'app: elenco degli utenti consentiti e degli utenti
+  in sola lettura (nome utente o nome visualizzato di Home Assistant).
+- Modalità sola lettura: banner in alto, pulsanti di modifica nascosti, scheda Impostazioni non visibile;
+  il server rifiuta comunque ogni modifica.
+
 ## 1.1.1
 - Il pannello Colf è visibile anche agli utenti di Home Assistant non amministratori (`panel_admin: false`).
 

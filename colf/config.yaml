@@ -1,5 +1,5 @@
 name: Colf
-version: "1.1.1"
+version: "1.2.0"
 slug: colf
 description: Colf e badanti - ore, cedolini, ferie, tredicesima, TFR e contributi INPS (CCNL lavoro domestico)
 arch:
@@ -16,3 +16,11 @@ panel_title: Colf
 panel_admin: false
 homeassistant_api: true
 backup: hot
+options:
+  utenti_consentiti: []
+  utenti_sola_lettura: []
+schema:
+  utenti_consentiti:
+    - str
+  utenti_sola_lettura:
+    - str

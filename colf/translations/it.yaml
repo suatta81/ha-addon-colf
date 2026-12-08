@@ -1,0 +1,11 @@
+configuration:
+  utenti_consentiti:
+    name: Utenti consentiti
+    description: >-
+      Nomi utente (o nomi visualizzati) di Home Assistant che possono aprire Colf.
+      Lascia vuoto per consentire l'accesso a tutti. Se compili la lista, metti anche te stesso.
+  utenti_sola_lettura:
+    name: Utenti in sola lettura
+    description: >-
+      Utenti che possono vedere Colf ma non modificare nulla (ore, pagamenti, impostazioni).
+      Devono essere anche tra gli utenti consentiti, se quella lista non è vuota.

@@ -40,12 +40,18 @@ function dialogo(html, onOk) {
     e.preventDefault();
     try { await onOk(new FormData(f)); dlg.close(); render(); } catch (err) { /* toast già mostrato */ }
   };
+  if (S.meta.sola_lettura) f.querySelectorAll("input, select, textarea").forEach((x) => x.disabled = true);
   dlg.showModal();
 }
 
 // ------------------------------------------------------------------ avvio
 async function init() {
   S.meta = await get("meta");
+  if (S.meta.sola_lettura) {
+    document.body.classList.add("ro");
+    const u = S.meta.utente || {};
+    document.body.insertAdjacentHTML("afterbegin", `<div id="banner-ro">Sola lettura${u.visualizzato || u.nome ? ` · ${esc(u.visualizzato || u.nome)}` : ""}: puoi consultare tutto ma non modificare</div>`);
+  }
   const o = new Date(S.meta.oggi + "T12:00");
   S.anno = o.getFullYear(); S.mese = o.getMonth() + 1;
   document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
@@ -66,8 +72,10 @@ async function render() {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
   const m = $("#main");
   if (!S.lid && !["impostazioni", "lavoratore"].includes(S.tab)) S.tab = "lavoratore";
+  if (S.meta.sola_lettura && S.tab === "impostazioni") S.tab = "panoramica";
   try { m.innerHTML = await VISTE[S.tab](); } catch (e) { m.innerHTML = `<div class="avviso">Errore: ${esc(e.message)}</div>`; }
   tabelleResponsive(m);
+  if (S.meta.sola_lettura) m.querySelectorAll("form input, form select, form textarea, .sw input").forEach((x) => x.disabled = true);
 }
 
 // Su telefono le tabelle diventano schede: ogni cella riceve l'etichetta della sua colonna

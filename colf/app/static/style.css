@@ -146,3 +146,9 @@ td.chk input { width: 18px; height: 18px; accent-color: var(--pri); }
   table.ced td:nth-child(2) { width: 50%; }
   .st { font-size: 11px; padding: 1px 5px; }
 }
+
+/* ---------- utente in sola lettura ---------- */
+#banner-ro { background: var(--pri); color: var(--pri-fg); text-align: center; font-size: 13px; padding: 4px 8px; }
+body.ro .b.pri, body.ro .b.del, body.ro td.chk, body.ro th.chk, body.ro #tabs [data-tab="impostazioni"],
+body.ro [onclick^="dlg"], body.ro [onclick^="compila"], body.ro [onclick^="nuovoAnnoInps"], body.ro [onclick^="S._nuovo"],
+body.ro #dlg [onclick^="this.form"] { display: none !important; }

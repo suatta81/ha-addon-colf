@@ -62,9 +62,17 @@ Se "Servizio notifiche" è vuoto arrivano come notifica persistente in Home Assi
 
 ## Utenti
 
-Il pannello **Colf** è visibile a tutti gli utenti di Home Assistant, anche non amministratori, che possono
-usarlo per intero (inserire ore, pagamenti, impostazioni). Ogni utente può nasconderlo dalla propria barra laterale
-(Profilo → Modifica barra laterale), ma questo non è un controllo di accesso.
+Il pannello **Colf** compare nella barra laterale di tutti gli utenti di Home Assistant, anche non amministratori.
+Chi può aprirlo e cosa può fare si decide in **Impostazioni → App → Colf → Configurazione**:
+
+| Opzione | Effetto |
+|---|---|
+| **Utenti consentiti** | Solo questi utenti possono aprire Colf. Vuota = tutti. Se la compili, **metti anche te stesso**. |
+| **Utenti in sola lettura** | Vedono tutto (cedolini, ferie, export Excel/PDF) ma non possono modificare nulla. |
+
+Scrivi il **nome utente** di Home Assistant (quello di accesso) oppure il **nome visualizzato**; maiuscole e minuscole
+non contano. Dopo aver salvato, l'app si riavvia. Gli utenti non consentiti vedono "Accesso non consentito".
+Ogni utente può anche nascondere la voce dalla propria barra laterale (Profilo → Modifica barra laterale).
 
 ## Dati e backup
 

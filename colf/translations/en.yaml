@@ -1,0 +1,9 @@
+configuration:
+  utenti_consentiti:
+    name: Allowed users
+    description: >-
+      Home Assistant usernames (or display names) allowed to open Colf. Leave empty to allow everyone.
+      If you fill it in, include yourself.
+  utenti_sola_lettura:
+    name: Read-only users
+    description: Users who can view Colf but cannot change anything.

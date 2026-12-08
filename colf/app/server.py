@@ -34,11 +34,64 @@ def dopo_modifica():
         threading.Thread(target=ha.aggiorna_sensori, args=(store,), daemon=True).start()
 
 
+def opzioni_addon():
+    """Opzioni della scheda Configurazione dell'add-on (scritte dal Supervisor in /data/options.json)."""
+    try:
+        with open(os.path.join(DATA, "options.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _norm(lista):
+    return {str(x).strip().lower() for x in (lista or []) if str(x).strip()}
+
+
+def utente_corrente():
+    """Utente Home Assistant che apre il pannello (header inviati dal proxy Ingress)."""
+    nome = request.headers.get("X-Remote-User-Name", "")
+    visual = request.headers.get("X-Remote-User-Display-Name", "")
+    uid = request.headers.get("X-Remote-User-Id", "")
+    if not (nome or visual or uid):
+        return None
+    return {"id": uid, "nome": nome, "visualizzato": visual}
+
+
+def permessi():
+    """(consentito, sola_lettura) per l'utente della richiesta."""
+    opz = opzioni_addon()
+    consentiti, sola = _norm(opz.get("utenti_consentiti")), _norm(opz.get("utenti_sola_lettura"))
+    u = utente_corrente()
+    if u is None:                       # nessun header: sviluppo locale o accesso diretto
+        return True, False
+    chiavi = {v.strip().lower() for v in u.values() if v}
+    consentito = not consentiti or bool(chiavi & consentiti) or bool(chiavi & sola)
+    return consentito, bool(chiavi & sola)
+
+
+PAGINA_NEGATA = """<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Colf</title>
+<style>body{font:16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;
+margin:0;color:#444;text-align:center;padding:20px}@media(prefers-color-scheme:dark){body{background:#111418;color:#ccc}}</style>
+</head><body><div><h2>Accesso non consentito</h2><p>Il tuo utente (%s) non è abilitato ad aprire Colf.<br>
+Chiedi all'amministratore di aggiungerlo in Impostazioni → App → Colf → Configurazione.</p></div></body></html>"""
+
+
 @app.before_request
 def solo_ingress():
     # Nell'add-on accetta solo il proxy Ingress di Home Assistant (utente già autenticato)
     if ha.disponibile() and request.remote_addr not in ("172.30.32.2", "127.0.0.1"):
         return jsonify({"errore": "accesso consentito solo da Home Assistant"}), 403
+    consentito, sola_lettura = permessi()
+    if not consentito:
+        u = utente_corrente() or {}
+        if request.path.startswith("/api/"):
+            return jsonify({"errore": "utente non abilitato ad aprire Colf"}), 403
+        from html import escape
+        return Response(PAGINA_NEGATA % escape(u.get("visualizzato") or u.get("nome") or "?"),
+                        status=403, mimetype="text/html")
+    if sola_lettura and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return jsonify({"errore": "utente in sola lettura: modifiche non consentite"}), 403
 
 
 @app.after_request
@@ -65,7 +118,8 @@ def index():
 @app.get("/api/meta")
 def meta():
     return jsonify({"tipi_voce": TIPI_VOCE, "tipi_extra": TIPI_EXTRA, "mesi": MESI, "oggi": oggi().isoformat(),
-                    "ha": ha.disponibile(), "default": DEFAULT_SETTINGS})
+                    "ha": ha.disponibile(), "default": DEFAULT_SETTINGS,
+                    "utente": utente_corrente(), "sola_lettura": permessi()[1]})
 
 
 # ---------------------------------------------------------- impostazioni
