@@ -136,6 +136,19 @@ def test_pagamenti_e_saldo(store):
     assert c["da_pagare"] == pytest.approx(7.91)
 
 
+def test_rettifiche_stipendio_e_tredicesima(store):
+    store.insert("rettifiche", {"lavoratore_id": store.lid, "data": "2026-11-20", "tipo": "stipendio",
+                                "valore": -7.91, "nota": "festività pagata fuori busta"})
+    store.insert("rettifiche", {"lavoratore_id": store.lid, "data": "2026-06-01", "tipo": "tredicesima",
+                                "valore": -16.67})
+    c = calc(store)
+    nov = c.cedolino(2026, 11)
+    assert nov["netto"] == pytest.approx(190.00)
+    assert nov["non_soggette"][0]["descrizione"] == "Rettifica: festività pagata fuori busta"
+    assert c.tredicesima(2026) == pytest.approx(200.00)
+    assert c.tredicesima(2026, 5) == pytest.approx(5 * 216.67 / 12, abs=0.01)   # rettifica da giugno
+
+
 def test_backup_restore(store, tmp_path):
     b = store.backup()
     s2 = Store(str(tmp_path / "b.db"))

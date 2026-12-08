@@ -108,7 +108,10 @@ class Calcolo:
     def tredicesima(self, anno, fino_mese=12) -> float:
         if not self.s["mod_tredicesima"]:
             return 0.0
-        return r2(sum(self.rateo_tredicesima(anno, m) for m in range(1, fino_mese + 1)))
+        base = sum(self.rateo_tredicesima(anno, m) for m in range(1, fino_mese + 1))
+        rett = sum(r["valore"] or 0 for r in self.rettifiche
+                   if r["tipo"] == "tredicesima" and d(r["data"]).year == anno and d(r["data"]).month <= fino_mese)
+        return r2(base + rett)
 
     def ferie_maturate_mese(self, anno, mese):
         ok, _ = self.mese_matura(anno, mese)
@@ -264,6 +267,11 @@ class Calcolo:
             t = self.tredicesima(anno, mese)
             if t:
                 non_soggette.append({"codice": "13A", "descrizione": f"Ratei tredicesima {anno}", "importo": t})
+        for r in self.rettifiche:
+            g = d(r["data"])
+            if r["tipo"] == "stipendio" and (g.year, g.month) == (anno, mese):
+                non_soggette.append({"codice": "RET", "descrizione": "Rettifica" + (f": {r['nota']}" if r.get("nota") else ""),
+                                     "importo": r2(r["valore"] or 0)})
         for e in self.extra:
             if e["anno"] == anno and e["mese"] == mese:
                 non_soggette.append({"codice": e["tipo"], "descrizione": e["descrizione"] or e["tipo"],

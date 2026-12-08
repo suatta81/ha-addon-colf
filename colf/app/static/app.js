@@ -252,11 +252,14 @@ async function vLavoratore() {
   h += `<div class="card"><h3>Rettifiche manuali</h3><table><tr><th>Data</th><th>Tipo</th><th class="n">Valore</th><th>Nota</th><th></th></tr>`;
   h += rett.map((r) => `<tr><td>${dt(r.data)}</td><td>${esc(TIPI_RETT[r.tipo] || r.tipo)}</td><td class="n">${num(r.valore)}</td><td>${esc(r.nota)}</td><td><button class="b sm del" onclick="delRiga('rettifiche',${r.id})">✕</button></td></tr>`).join("");
   h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgRettifica()">Aggiungi rettifica</button></div>
-    <p class="small muted">Per allineare saldi iniziali o correzioni (es. ferie concesse in più, TFR già liquidato fuori dall'app).</p></div>`;
+    <p class="small muted">Per allineare saldi iniziali o correzioni. <b>Stipendio</b>: cambia il dovuto del mese della data (es. −20 se hai già dato 20 € fuori busta); compare nel cedolino come "Rettifica". <b>Tredicesima</b>: corregge la tredicesima dell'anno della data (e il TFR). Ferie, permessi e TFR: es. ferie concesse in più, TFR già liquidato fuori dall'app.</p></div>`;
   if (S.set.mod_multi) h += `<div class="row"><button class="b" onclick="S._nuovo=true;render()">+ Nuovo lavoratore</button><span class="sp"></span><button class="b del" onclick="eliminaLav()">Elimina questo lavoratore</button></div>`;
   return h;
 }
-const TIPI_RETT = { ferie_ore: "Ferie (ore, + o −)", permessi_ore: "Permessi (ore, + o −)", tfr_fondo: "Fondo TFR (€, + o −)" };
+const TIPI_RETT = {
+  stipendio: "Stipendio del mese (€, + o −)", tredicesima: "Tredicesima dell'anno (€, + o −)",
+  ferie_ore: "Ferie (ore, + o −)", permessi_ore: "Permessi (ore, + o −)", tfr_fondo: "Fondo TFR (€, + o −)",
+};
 function formLavoratore(w) {
   const o = w ? JSON.parse(w.orario || "{}") : { 3: 5 };
   const v = (k, d = "") => esc(w?.[k] ?? d);

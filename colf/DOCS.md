@@ -32,6 +32,11 @@ di Home Assistant (voce **Colf**).
 
 Le tabelle INPS vanno aggiornate ogni anno dalla circolare di gennaio/febbraio (Impostazioni → "Aggiungi anno").
 
+## Rettifiche manuali
+
+In **Lavoratrice → Rettifiche** puoi correggere, con segno + o −: stipendio del mese (cambia il dovuto del mese
+della data), tredicesima dell'anno, ore di ferie, ore di permesso, fondo TFR.
+
 ## Sensori creati (se attivi)
 
 `sensor.colf_<nome>_da_pagare`, `_mese_corrente`, `_ore_mese`, `_ferie_residue`, `_tredicesima`, `_tfr`, `_inps`.
