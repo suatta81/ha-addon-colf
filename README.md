@@ -20,18 +20,18 @@ tools/import_excel.py  converte i vecchi fogli Excel in un backup JSON
 private/             dati personali (escluso da git)
 ```
 
-## Installazione su Home Assistant OS (add-on locale)
+## Installazione su Home Assistant OS
 
-1. Installa l'add-on **Samba share** (o **Studio Code Server**) se non c'è già.
-2. Dal Mac apri la condivisione `addons` (Finder → Vai → Connessione al server → `smb://homeassistant.local/addons`).
-3. Copia la cartella `colf` dentro `addons`, così da avere `addons/colf/config.yaml`.
-4. In Home Assistant: **Impostazioni → Componenti aggiuntivi → Raccolta di componenti aggiuntivi →
-   ⋮ → Controlla aggiornamenti**. Compare la sezione **Componenti aggiuntivi locali** con **Colf**.
-5. Installa (la prima compilazione richiede qualche minuto), avvia e attiva **Mostra nella barra laterale**.
-6. Apri **Colf → Impostazioni → Ripristina da file** e carica `private/backup_storico.json` per importare lo storico.
+1. In Home Assistant: **Impostazioni → Componenti aggiuntivi → Raccolta di componenti aggiuntivi → ⋮ → Repository**.
+2. Aggiungi `https://github.com/suatta81/ha-addon-colf` e chiudi.
+3. Cerca **Colf** nella raccolta, **Installa** (la prima compilazione richiede qualche minuto), poi **Avvia** e attiva
+   **Mostra nella barra laterale**.
+4. Apri **Colf → Impostazioni → Ripristina da file** e carica il tuo backup JSON (es. `private/backup_storico.json`).
 
-Per aggiornare: ricopia la cartella `colf`, aumenta `version` in `colf/config.yaml` e da Home Assistant premi
-**Ricostruisci**/**Aggiorna**.
+Aggiornamenti: a ogni nuova `version` in `colf/config.yaml` Home Assistant propone **Aggiorna**.
+
+In alternativa (add-on locale) copia la cartella `colf` nella condivisione Samba `addons` e usa
+**⋮ → Controlla aggiornamenti** → *Componenti aggiuntivi locali*.
 
 ## Sviluppo in locale
 
