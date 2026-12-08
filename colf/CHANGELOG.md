@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+- **Anno → Ferie**: riepilogo dell'anno (residuo al 1° gennaio, maturate, godute, residuo a fine anno o oggi,
+  in ore e in giornate) e, mese per mese, i giorni di ferie segnati nel calendario.
+- **Anno → Permessi**: spiegato che sono un monte separato dalle ferie (visite mediche, art. 19 CCNL), con i giorni usati.
+- **Permessi riproporzionati** sotto le 30 ore settimanali (es. 5 ore: 12 × 5/30 = 2 ore l'anno),
+  con interruttore in Impostazioni → Regole.
+- **Panoramica**: le ferie residue mostrano anche maturate e godute dall'assunzione.
+- **Calendario**: pulsante "Tutto permesso" e avviso se in un giorno lavoro + ferie/permesso superano l'orario previsto.
+
 ## 1.4.0
 - **Nuova scheda Report** su un periodo a scelta, con scorciatoie (mese, anno, anno scorso, 12 mesi,
   dall'assunzione) e download in **Excel, CSV o PDF**:

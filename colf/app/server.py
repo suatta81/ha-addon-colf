@@ -263,8 +263,7 @@ def anno(lid):
     a = int(request.args["anno"])
     fine = date(a, 12, 31) if a < c.oggi.year else None
     out = c.anno(a)
-    out["ferie"] = c.ferie(fine)
-    out["ferie"]["mesi"] = [m for m in out["ferie"]["mesi"] if m["anno"] == a]
+    out["ferie"] = c.ferie_anno(a, fine)
     if c.s["mod_tfr"]:
         out["tfr"] = c.tfr(fine)
     return jsonify(out)

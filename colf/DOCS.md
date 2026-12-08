@@ -25,7 +25,8 @@ di Home Assistant (voce **Colf**).
 | Fascia INPS | paga oraria × 13/12 (comprende la tredicesima); oltre 24 h/settimana importo fisso |
 | Festività | 1/6 dell'orario settimanale per ogni festività nazionale e il patrono, anche se non è giorno di lavoro |
 | Festività lavorata | ore normali + maggiorazione 60% + festività |
-| Ferie | 26 giorni l'anno riproporzionati: ore settimanali × 26 / 6 l'anno |
+| Ferie | 26 giorni l'anno riproporzionati: ore settimanali × 26 / 6 l'anno, maturate mese per mese; si scalano i giorni segnati come Ferie |
+| Permessi retribuiti | Monte separato dalle ferie (visite mediche, art. 19): ore annue da Impostazioni, riproporzionate sotto le 30 ore settimanali (interruttore); non maturano mese per mese |
 | Tredicesima | paga oraria × ore settimanali × 52 / 12 × mesi maturati / 12, nel cedolino di dicembre |
 | Mese maturato | almeno 15 giorni di servizio e meno di metà orario non retribuito |
 | TFR | retribuzione annua (compresa tredicesima, esclusa maggiorazione festiva) / 13,5 + rivalutazione 1,5% + 75% ISTAT |

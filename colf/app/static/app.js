@@ -144,7 +144,7 @@ async function vPanoramica() {
   h += `<div class="grid">`;
   h += kpi("Arretrati da pagare", eur(p.saldo.totale), p.saldo.mesi.length ? `${p.saldo.mesi.length} mesi non saldati` : "tutto pagato", p.saldo.totale > 0.01 ? "bad" : "ok");
   if (p.mese_corrente) h += kpi(`Netto ${p.mese_corrente.titolo}`, eur(p.mese_corrente.netto), `${num(p.mese_corrente.ore_lavorate)} ore · entro il ${dt(p.mese_corrente.scadenza_pagamento)}`);
-  h += kpi("Ferie residue", `${num(p.ferie_residue)} h`, `≈ ${num(p.ferie_settimane)} settimane di lavoro`);
+  h += kpi("Ferie residue", `${num(p.ferie_residue)} h`, `maturate ${num(p.ferie_maturate)} · godute ${num(p.ferie_godute)} dall'assunzione`, p.ferie_residue < -0.01 ? "bad" : "");
   if (p.tredicesima) h += kpi(`Tredicesima ${p.tredicesima.anno}`, eur(p.tredicesima.maturata), `su ${eur(p.tredicesima.totale_anno)} dell'anno intero`);
   if (p.tfr) h += kpi("TFR maturato", eur(p.tfr.fondo), `anticipo max 70%: ${eur(p.tfr.anticipo_max_70)}`);
   if (p.permessi) h += kpi(`Permessi ${p.permessi.anno}`, `${num(p.permessi.residui)} h`, `usate ${num(p.permessi.usati)} su ${num(p.permessi.spettanti)}`);
@@ -217,6 +217,7 @@ function dlgGiorno(g) {
   if (g.festivita && S.set.mod_festivita) h += `<p class="small muted">Festività: viene pagata in automatico (1/6 dell'orario settimanale). Se lavora, le ore hanno la maggiorazione del ${S.set.maggiorazione_festiva_pct}%.</p>`;
   h += `<div class="row"><button type="button" class="b sm" onclick="this.form.lavoro.value=${g.previste || 0}">Giornata standard (${num(g.previste)} h)</button>
         <button type="button" class="b sm" onclick="this.form.ferie.value=${g.previste || 0};this.form.lavoro.value=''">Tutto ferie</button>
+        ${S.set.mod_permessi ? `<button type="button" class="b sm" onclick="this.form.permesso.value=${g.previste || 0};this.form.lavoro.value=''">Tutto permesso</button>` : ""}
         <button type="button" class="b sm" onclick="[...this.form.querySelectorAll('input[type=number]')].forEach(i=>i.value='')">Svuota</button></div>`;
   h += `<div class="form">` + tipiAttivi().map((t) => `<label class="f">${esc(S.meta.tipi_voce[t])} (ore)<input type="number" step="0.25" min="0" name="${t}" value="${g.voci[t] ?? ""}"></label>`).join("") + `</div>`;
   if (g.festivita && S.set.mod_festivita) h += `<label class="sw"><input type="checkbox" name="festivita_esclusa" ${"festivita_esclusa" in g.voci ? "checked" : ""}><span>Non pagare questa festività<div class="d">Solo se cade in un periodo di assenza non retribuita.</div></span></label>`;
@@ -226,6 +227,10 @@ function dlgGiorno(g) {
     for (const t of tipiAttivi()) { const v = parseFloat(f.get(t)); if (v > 0) voci[t] = { ore: v, nota: f.get("nota") || null }; }
     if (f.get("festivita_esclusa")) voci.festivita_esclusa = { ore: 1, nota: f.get("nota") || null };
     if (!Object.keys(voci).length && f.get("nota")) toast("La nota si salva solo insieme a delle ore");
+    const assenza = ["ferie", "permesso", "malattia"].reduce((t, k) => t + (voci[k]?.ore || 0), 0);
+    if (voci.lavoro && assenza && g.previste && voci.lavoro.ore + assenza > g.previste
+        && !confirm(`Hai ${num(voci.lavoro.ore)} ore di lavoro e ${num(assenza)} di ferie/permesso/malattia: in tutto ${num(voci.lavoro.ore + assenza)} ore, più delle ${num(g.previste)} previste. Verrebbero pagate tutte. Salvo lo stesso?\n\nSe non ha lavorato, premi Annulla e svuota le ore di lavoro (o usa "Tutto ferie").`))
+      return Promise.reject(new Error("annullato"));
     return put(L(`giorno/${g.data}`), voci);
   });
 }
@@ -311,9 +316,17 @@ async function vAnno() {
   h += a.mesi.map((m) => `<tr><td><a href="#" onclick="apriCedolino('${S.anno}-${String(m.mese).padStart(2, "0")}');return false">${esc(m.titolo)}</a></td><td class="n">${num(m.ore_lavorate)}</td><td class="n">${eur(m.lordo)}</td><td class="n">${eur(m.trattenuta_inps)}</td><td class="n">${eur(m.non_soggette)}</td><td class="n">${eur(m.netto)}</td><td class="n">${eur(m.pagato)}</td><td class="n">${eur(m.da_pagare)}</td></tr>`).join("");
   const t = a.totali;
   h += `<tr class="tot"><td>Totale</td><td class="n">${num(t.ore_lavorate)}</td><td class="n">${eur(t.lordo)}</td><td class="n">${eur(t.trattenuta_inps)}</td><td class="n">${eur(t.non_soggette)}</td><td class="n">${eur(t.netto)}</td><td class="n">${eur(t.pagato)}</td><td class="n">${eur(t.da_pagare)}</td></tr></table></div>`;
-  h += `<div class="card"><h3>Ferie (ore)</h3><table><tr><th>Mese</th><th class="n">Maturate</th><th class="n">Godute</th><th class="n">Rettifiche</th><th class="n">Residuo</th><th>Note</th></tr>`;
-  h += a.ferie.mesi.map((m) => `<tr><td>${esc(m.titolo)}</td><td class="n">${num(m.maturate)}</td><td class="n">${num(m.godute)}</td><td class="n">${m.rettifiche ? num(m.rettifiche) : ""}</td><td class="n">${num(m.residuo)}</td><td class="small muted">${esc(m.motivo)}</td></tr>`).join("");
-  h += `</table><p class="small muted">Spettano ${num(a.ferie.ore_annue)} ore l'anno (${s.ferie_giorni_annui} giorni riproporzionati), cioè ${num(a.ferie.maturazione_mensile)} al mese.</p></div>`;
+  const f = a.ferie;
+  const gg = (lista) => lista.map((x) => `${x.data.slice(8, 10)}/${x.data.slice(5, 7)}${x.ore !== f.ore_giornata ? ` (${num(x.ore)} h)` : ""}`).join(", ");
+  h += `<div class="card"><h3>Ferie ${S.anno}</h3><div class="grid">`;
+  h += kpi("Residuo al 1° gennaio", `${num(f.residuo_iniziale)} h`, "riportato dall'anno prima");
+  h += kpi("Maturate nell'anno", `+ ${num(f.maturate_anno)} h`, `${num(f.maturazione_mensile)} h al mese`);
+  h += kpi("Godute nell'anno", `− ${num(f.godute_anno)} h`, f.rettifiche_anno ? `rettifiche ${num(f.rettifiche_anno)} h` : "segnate nel calendario");
+  h += kpi(S.anno >= new Date().getFullYear() ? "Residuo oggi" : "Residuo a fine anno", `${num(f.residuo_finale)} h`,
+    f.ore_giornata ? `≈ ${num(f.giorni_residui)} giornate da ${num(f.ore_giornata)} h` : "", f.residuo_finale < -0.01 ? "bad" : "");
+  h += `</div><table><tr><th>Mese</th><th class="n">Maturate</th><th class="n">Godute</th><th>Giorni di ferie</th><th class="n">Rettifiche</th><th class="n">Residuo</th><th>Note</th></tr>`;
+  h += f.mesi.map((m) => `<tr><td>${esc(m.titolo)}</td><td class="n">${num(m.maturate)}</td><td class="n">${m.godute ? num(m.godute) : ""}</td><td class="small">${gg(m.giorni)}</td><td class="n">${m.rettifiche ? num(m.rettifiche) : ""}</td><td class="n">${num(m.residuo)}</td><td class="small muted">${esc(m.motivo)}</td></tr>`).join("");
+  h += `</table><p class="small muted">Ogni mese maturano ${num(f.maturazione_mensile)} ore (${s.ferie_giorni_annui} giorni l'anno riproporzionati all'orario: ${num(f.ore_annue)} ore). Si scalano i giorni segnati come <b>Ferie</b> nel calendario. Un residuo negativo vuol dire ferie godute in anticipo, recuperate con le maturazioni dei mesi seguenti.</p></div>`;
   if (s.mod_tredicesima) {
     h += `<div class="card"><h3>Tredicesima ${S.anno}: ${eur(a.tredicesima)}</h3><p class="small muted">Formula: paga oraria × ore settimanali × 52 / 12 × mesi maturati / 12. ${s.tredicesima_in_dicembre ? "Inserita in automatico nel cedolino di dicembre." : "Non inserita in automatico: aggiungila come voce nel cedolino."}</p>
       <div class="small">${a.tredicesima_mesi.map((m) => `${S.meta.mesi[m.mese].slice(0, 3)} ${eur(m.rateo)}`).join(" · ")}</div></div>`;
@@ -332,7 +345,11 @@ async function vAnno() {
     h += `<div class="card"><h3>Festività ${S.anno}</h3><table><tr><th>Data</th><th>Giorno</th><th>Festività</th><th>Stato</th></tr>`;
     h += a.festivita.map((f) => `<tr><td>${dt(f.data)}</td><td>${f.giorno}</td><td>${esc(f.nome)}</td><td>${f.esclusa ? "non pagata" : f.lavorata ? `lavorata (+${s.maggiorazione_festiva_pct}%)` : "pagata 1/6"}</td></tr>`).join("") + `</table></div>`;
   }
-  if (s.mod_permessi) h += `<div class="card"><h3>Permessi retribuiti ${S.anno}</h3>Usate ${num(a.permessi.usati)} ore su ${num(a.permessi.spettanti)} · residue ${num(a.permessi.residui)}</div>`;
+  if (s.mod_permessi) {
+    const p = a.permessi;
+    h += `<div class="card"><h3>Permessi retribuiti ${S.anno}</h3>Usate <b>${num(p.usati)}</b> ore su ${num(p.spettanti)}${p.rettifiche ? ` (rettifiche ${num(p.rettifiche)})` : ""} · residue <b>${num(p.residui)}</b>${p.giorni.length ? `<div class="small">Giorni: ${gg(p.giorni)}</div>` : ""}
+      <p class="small muted">Sono un monte a parte, diverso dalle ferie: permessi pagati per visite mediche documentate (art. 19 CCNL), ${num(s.permessi_ore_annue)} ore l'anno${s.permessi_riproporziona ? ", riproporzionate all'orario sotto le 30 ore settimanali" : ""}. Non maturano mese per mese e non passano all'anno dopo. Si scalano i giorni segnati come <b>Permesso</b> nel calendario; i giorni segnati come Ferie vanno nel riquadro Ferie.</p></div>`;
+  }
   return h;
 }
 
@@ -431,6 +448,7 @@ const REGOLE = [
   ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
   ["precompila_calendario", "Calendario già compilato con l'orario contrattuale", "I giorni previsti dal contratto (es. il giovedì) risultano lavorati in automatico, fino alla fine del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resterà come lo lasci."],
   ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
+  ["permessi_riproporziona", "Permessi riproporzionati sotto le 30 ore settimanali", "CCNL: le ore annue di permesso retribuito si riducono in proporzione all'orario (es. 5 ore a settimana: 12 × 5/30 = 2 ore l'anno). Se spento valgono le ore piene."],
   ["sospendi_maturazione_non_retribuito", "Le assenze non retribuite sospendono la maturazione", "Un mese con almeno metà orario non retribuito non matura ferie, tredicesima e festività."],
 ];
 const NOTIF = [["notif_stipendio", "Stipendio da pagare"], ["notif_tredicesima", "Tredicesima (dal 10 dicembre)"], ["notif_inps", "Scadenza contributi"], ["notif_ferie", "Ferie da smaltire (novembre)"], ["notif_dichiarazione", "Dichiarazione compensi da consegnare (con il report attivo)"]];

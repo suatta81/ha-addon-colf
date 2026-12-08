@@ -310,3 +310,27 @@ def test_report_dichiarazione(store):
 def test_tabella_inps_2025_corretta(store):
     t = store.settings()["inps_tabelle"]["2025"]
     assert t["fasce"][1] == [11.54, 1.89, 0.48]
+
+
+def test_ferie_anno_e_permessi_separati(store):
+    # 2 giovedì di ferie a luglio 2025, 4 a luglio 2026 (come segnalato), un permesso a marzo 2026
+    for g in ("2025-07-17", "2025-07-24", "2026-07-02", "2026-07-09", "2026-07-16", "2026-07-23"):
+        store.set_voci_giorno(store.lid, g, {"ferie": 5})
+    store.set_voci_giorno(store.lid, "2026-03-05", {"permesso": 2, "lavoro": 3})
+    c = calc(store)
+    a25 = c.ferie_anno(2025, date(2025, 12, 31))
+    assert a25["residuo_iniziale"] == 0
+    assert a25["godute_anno"] == 10
+    assert a25["maturate_anno"] == pytest.approx(10 * 5 * 26 / 72, abs=0.06)
+    assert [x["data"] for x in a25["mesi"][4]["giorni"]] == ["2025-07-17", "2025-07-24"]
+    a26 = c.ferie_anno(2026)
+    assert a26["residuo_iniziale"] == a25["residuo_finale"]
+    assert a26["godute_anno"] == 20
+    assert a26["residuo_finale"] == pytest.approx(22 * 5 * 26 / 72 - 30, abs=0.02)
+    assert a26["ore_giornata"] == 5
+    # le ferie non toccano i permessi; i permessi si riproporzionano sotto le 30 ore (12 × 5/30 = 2)
+    p = c.permessi(2026)
+    assert p["usati"] == 2 and p["spettanti"] == 2 and p["residui"] == 0
+    assert c.permessi(2025)["usati"] == 0
+    store.save_settings({"permessi_riproporziona": False})
+    assert calc(store).permessi(2026)["spettanti"] == 12

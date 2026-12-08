@@ -50,6 +50,7 @@ DEFAULT_SETTINGS = {
     "sospendi_maturazione_non_retribuito": True,  # mesi con >= metà orario non retribuito non maturano ferie/13a
     "ferie_giorni_annui": 26,
     "permessi_ore_annue": 12,
+    "permessi_riproporziona": True,       # sotto le 30 ore settimanali: monte permessi × ore/30
     "malattia_giorni": [[6, 8], [24, 10], [None, 15]],  # [anzianità fino a N mesi, giorni pagati/anno]
     "malattia_pct_primi3": 50,
     "giorno_pagamento": 5,                # stipendio entro il giorno N del mese successivo

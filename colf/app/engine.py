@@ -437,22 +437,50 @@ class Calcolo:
         residuo = 0.0
         for a, m in self.mesi_servizio(fino):
             mat = self.ferie_maturate_mese(a, m)
-            god = sum(v.get("ferie", 0) for g, v in self.voci.items() if (g.year, g.month) == (a, m))
+            giorni_fer = sorted(g for g, v in self.voci.items() if (g.year, g.month) == (a, m) and v.get("ferie"))
+            god = sum(self.voci[g]["ferie"] for g in giorni_fer)
             rett = sum(r["valore"] or 0 for r in self.rettifiche
                        if r["tipo"] == "ferie_ore" and (d(r["data"]).year, d(r["data"]).month) == (a, m))
             residuo += mat - god + rett
             ok, perche = self.mese_matura(a, m)
             mesi.append({"anno": a, "mese": m, "titolo": f"{MESI[m]} {a}", "maturate": r2(mat), "godute": r2(god),
-                         "rettifiche": r2(rett), "residuo": r2(residuo), "matura": ok, "motivo": perche})
+                         "rettifiche": r2(rett), "residuo": r2(residuo), "matura": ok, "motivo": perche,
+                         "giorni": [{"data": g.isoformat(), "ore": r2(self.voci[g]["ferie"])} for g in giorni_fer]})
         annue = self.ore_sett * self.s["ferie_giorni_annui"] / 6
         return {"mesi": mesi, "residuo": r2(residuo), "ore_annue": r2(annue),
                 "maturazione_mensile": r2(annue / 12), "settimane_residue": r2(residuo / self.ore_sett) if self.ore_sett else 0}
 
+    def ferie_anno(self, anno, fino: date | None = None) -> dict:
+        """Riepilogo ferie di un anno: residuo iniziale, maturate, godute, rettifiche, residuo finale."""
+        f = self.ferie(fino)
+        prima = [x for x in f["mesi"] if x["anno"] < anno]
+        mesi = [x for x in f["mesi"] if x["anno"] == anno]
+        iniziale = prima[-1]["residuo"] if prima else 0.0
+        mat = sum(x["maturate"] for x in mesi)
+        god = sum(x["godute"] for x in mesi)
+        rett = sum(x["rettifiche"] for x in mesi)
+        finale = mesi[-1]["residuo"] if mesi else iniziale
+        orario = [o for o in self.orario.values() if o]
+        giornata = sum(orario) / len(orario) if orario else 0
+        return f | {"mesi": mesi, "anno": anno, "residuo_iniziale": r2(iniziale), "maturate_anno": r2(mat),
+                    "godute_anno": r2(god), "rettifiche_anno": r2(rett), "residuo_finale": r2(finale),
+                    "ore_giornata": r2(giornata), "giorni_residui": r2(finale / giornata) if giornata else 0}
+
+    def permessi_spettanti(self) -> float:
+        """Monte ore annuo di permessi retribuiti (CCNL: sotto le 30 ore settimanali si riproporziona)."""
+        tot = float(self.s["permessi_ore_annue"])
+        if self.s.get("permessi_riproporziona", True) and 0 < self.ore_sett < 30:
+            tot = tot * self.ore_sett / 30
+        return r2(tot)
+
     def permessi(self, anno) -> dict:
-        usati = sum(v.get("permesso", 0) for g, v in self.voci.items() if g.year == anno)
+        giorni = sorted(g for g, v in self.voci.items() if g.year == anno and v.get("permesso"))
+        usati = sum(self.voci[g]["permesso"] for g in giorni)
         rett = sum(r["valore"] or 0 for r in self.rettifiche if r["tipo"] == "permessi_ore" and d(r["data"]).year == anno)
-        tot = self.s["permessi_ore_annue"]
-        return {"anno": anno, "spettanti": tot, "usati": r2(usati), "residui": r2(tot - usati + rett)}
+        tot = self.permessi_spettanti()
+        return {"anno": anno, "spettanti": tot, "usati": r2(usati), "rettifiche": r2(rett),
+                "residui": r2(tot - usati + rett),
+                "giorni": [{"data": g.isoformat(), "ore": r2(self.voci[g]["permesso"])} for g in giorni]}
 
     # ------------------------------------------------------------------- TFR
     def tfr(self, fino: date | None = None) -> dict:
@@ -558,6 +586,8 @@ class Calcolo:
         ferie = self.ferie()
         out = {"lavoratore": self.w, "oggi": o.isoformat(), "saldo": self.saldo(),
                "ferie_residue": ferie["residuo"], "ferie_settimane": ferie["settimane_residue"],
+               "ferie_maturate": r2(sum(x["maturate"] for x in ferie["mesi"])),
+               "ferie_godute": r2(sum(x["godute"] for x in ferie["mesi"])),
                "mese_corrente": self.cedolino(o.year, o.month) if self.in_servizio_mese(o.year, o.month) else None,
                "paga": self.paga(o), "avvisi": []}
         if self.s["mod_tredicesima"]:
