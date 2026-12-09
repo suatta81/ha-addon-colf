@@ -27,6 +27,7 @@ class Calcolo:
     """Calcoli per un lavoratore. Costruire una nuova istanza dopo ogni modifica ai dati."""
 
     def __init__(self, store, lid, oggi: date | None = None):
+        self.store = store
         self.s = store.settings()
         self.w = store.get("lavoratori", lid)
         if not self.w:

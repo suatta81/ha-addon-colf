@@ -176,3 +176,5 @@ body.ro #dlg [onclick^="this.form"] { display: none !important; }
 #anteprima .barra span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #anteprima iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 button.b.dlp, a.b.dlp { background: var(--pri); color: var(--pri-fg); border-color: var(--pri); }
+.firma-prev { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: inline-block; }
+.firma-prev img { max-width: 260px; max-height: 90px; display: block; }

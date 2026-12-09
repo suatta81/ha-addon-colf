@@ -389,3 +389,25 @@ def test_tredicesima_riepilogo(store):
     assert [m["mese"] for m in r["mesi"]] == list(range(3, 13))
     rep = report.genera(c, "tredicesima", date(2025, 1, 1), date(2025, 12, 31), "mese")
     assert len(rep["tabelle"][0]["righe"]) == 10
+
+
+def test_firma_nei_pdf(store):
+    import base64
+    import io
+
+    import exports
+    from PIL import Image as PILImage
+    buf = io.BytesIO()
+    PILImage.new("RGB", (300, 100), "white").save(buf, "PNG")
+    c = calc(store)
+    senza = exports.pdf_cedolino(c, 2026, 11)
+    assert b"/Subtype /Image" not in senza
+    store.set_firma("image/png", base64.b64encode(buf.getvalue()).decode())
+    assert store.backup()["firma"]["mime"] == "image/png"
+    c = calc(store)
+    assert b"/Subtype /Image" in exports.pdf_cedolino(c, 2026, 11)
+    assert b"/Subtype /Image" in exports.pdf_anno(c, 2026)
+    r = report.genera(c, "dichiarazione", date(2025, 1, 1), date(2025, 12, 31))
+    assert b"/Subtype /Image" in exports.pdf_report(c, r)
+    store.save_settings({"firma_automatica": False})
+    assert b"/Subtype /Image" not in exports.pdf_cedolino(calc(store), 2026, 11)

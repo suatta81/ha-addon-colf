@@ -1,4 +1,6 @@
 """Server web dell'add-on (interfaccia via Ingress di Home Assistant)."""
+import base64
+import binascii
 import json
 import logging
 import os
@@ -121,7 +123,7 @@ def index():
 def meta():
     return jsonify({"tipi_voce": TIPI_VOCE, "tipi_extra": TIPI_EXTRA, "mesi": MESI, "oggi": oggi().isoformat(),
                     "ha": ha.disponibile(), "default": DEFAULT_SETTINGS,
-                    "utente": utente_corrente(), "sola_lettura": permessi()[1]})
+                    "utente": utente_corrente(), "sola_lettura": permessi()[1], "firma": bool(store.firma())})
 
 
 # ---------------------------------------------------------- impostazioni
@@ -133,6 +135,43 @@ def get_settings():
 @app.put("/api/impostazioni")
 def put_settings():
     return jsonify(store.save_settings(request.get_json()))
+
+
+# ----------------------------------------------------------------- firma
+FIRMA_MAX = 1_500_000  # byte
+
+
+@app.get("/api/firma")
+def get_firma():
+    f = store.firma()
+    if not f:
+        return jsonify({"errore": "nessuna firma caricata"}), 404
+    return Response(base64.b64decode(f["b64"]), mimetype=f["mime"], headers={"Cache-Control": "no-store"})
+
+
+@app.put("/api/firma")
+def put_firma():
+    dati = request.get_json(silent=True) or {}
+    try:
+        raw = base64.b64decode(str(dati.get("b64", "")).split(",")[-1], validate=True)
+    except (ValueError, binascii.Error):
+        return jsonify({"errore": "file non valido"}), 400
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        mime = "image/png"
+    elif raw[:3] == b"\xff\xd8\xff":
+        mime = "image/jpeg"
+    else:
+        return jsonify({"errore": "serve un'immagine PNG o JPG"}), 400
+    if len(raw) > FIRMA_MAX:
+        return jsonify({"errore": "immagine troppo grande (max 1,5 MB)"}), 400
+    store.set_firma(mime, base64.b64encode(raw).decode())
+    return jsonify({"ok": True, "mime": mime})
+
+
+@app.delete("/api/firma")
+def del_firma():
+    store.set_firma(None, None)
+    return jsonify({"ok": True})
 
 
 # ------------------------------------------------------------- lavoratori

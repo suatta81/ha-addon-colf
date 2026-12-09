@@ -149,9 +149,17 @@ class Store:
                                 (lid, data, tipo, float(ore), nota))
             self.db.commit()
 
+    # --- firma del datore (immagine PNG/JPG in base64) --------------------
+    def firma(self) -> dict | None:
+        v = self.get_meta("firma", "")
+        return json.loads(v) if v else None
+
+    def set_firma(self, mime: str | None, b64: str | None):
+        self.set_meta("firma", json.dumps({"mime": mime, "b64": b64}) if b64 else "")
+
     # --- backup ---------------------------------------------------------
     def backup(self) -> dict:
-        out = {"versione": 1, "settings": self.settings(), "precompilato": self.precompilato()}
+        out = {"versione": 1, "settings": self.settings(), "precompilato": self.precompilato(), "firma": self.firma()}
         for t in TABELLE:
             out[t] = self.rows(t)
         return out
@@ -166,6 +174,9 @@ class Store:
                                     [r.get(c) for c in cols])
             self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('precompilato', ?)",
                             (json.dumps(data.get("precompilato", {})),))
+            if "firma" in data:
+                f = data["firma"]
+                self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('firma', ?)", (json.dumps(f) if f else "",))
             if "settings" in data:
                 self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('settings', ?)",
                                 (json.dumps(data["settings"]),))

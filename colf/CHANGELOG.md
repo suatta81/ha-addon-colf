@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+- **Firma del datore**: in Impostazioni si carica un'immagine PNG o JPG; con "Apponi la firma in automatico"
+  compare nei PDF di cedolino, riepilogo annuale e dichiarazione dei compensi. Inclusa nel backup.
+- **Pulsante "Oggi"** in Calendario e Cedolino (e "Anno corrente" in Anno) per tornare al mese corrente.
+
 ## 1.7.1
 - **Cedolino su telefono**: la tabella sta nello schermo (voce, ore, netto, stato; tariffa e lordo nascosti),
   pulsanti a tutta larghezza, pagamenti registrati come schede.

@@ -1,6 +1,8 @@
 """Export Excel (openpyxl) e PDF (reportlab)."""
+import base64
 import io
 import json
+import logging
 from collections import defaultdict
 from datetime import date
 
@@ -10,9 +12,11 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from engine import MESI
+
+log = logging.getLogger("colf")
 
 
 def _font_incorporati():
@@ -271,6 +275,24 @@ def _intest_pdf(calc, titolo, st):
             Paragraph("CCNL Lavoro domestico", st["Normal"]), Spacer(1, 4 * mm), t, Spacer(1, 5 * mm)]
 
 
+def _firma(calc, larghezza=45 * mm, altezza_max=18 * mm):
+    """Immagine della firma del datore, se caricata e se l'apposizione automatica è attiva."""
+    if not calc.s.get("firma_automatica", True):
+        return None
+    f = calc.store.firma() if hasattr(calc, "store") else None
+    if not f:
+        return None
+    try:
+        raw = base64.b64decode(f["b64"])
+        from reportlab.lib.utils import ImageReader
+        w, h = ImageReader(io.BytesIO(raw)).getSize()
+        scala = min(larghezza / w, altezza_max / h)
+        return Image(io.BytesIO(raw), width=w * scala, height=h * scala, hAlign="LEFT")
+    except Exception:  # immagine illeggibile: il PDF esce senza firma
+        log.warning("firma non leggibile, PDF senza firma")
+        return None
+
+
 def pdf_cedolino(calc, anno, mese) -> bytes:
     c = calc.cedolino(anno, mese)
     st = _stili()
@@ -321,8 +343,8 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
                                                                   "non_retribuito")] + [g["festivita"] or ""])
         el.append(_tab_pdf(dett, [24 * mm, 18 * mm, 18 * mm, 20 * mm, 20 * mm, 20 * mm, 60 * mm]))
     el += [Spacer(1, 6 * mm),
-           KeepTogether(_tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"], ["\n\n", "\n\n"]],
-                                 [90 * mm, 90 * mm]))]
+           KeepTogether(_tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"],
+                                  [_firma(calc) or "\n\n", "\n\n"]], [90 * mm, 90 * mm]))]
     return _pdf(el)
 
 
@@ -354,7 +376,9 @@ def pdf_anno(calc, anno) -> bytes:
         q += [[x["riferimento"], num(x["ore"]), eur(x["totale"]), eur(x["quota_lavoratore"]), eur(x["quota_datore"]),
                f"{date.fromisoformat(x['scadenza']):%d/%m/%Y}", eur(x["pagato"])] for x in a["inps"]]
         el.append(_tab_pdf(q, [22 * mm, 18 * mm, 25 * mm, 25 * mm, 25 * mm, 25 * mm, 25 * mm]))
-    el += [Spacer(1, 14 * mm), Paragraph("Firma del datore di lavoro ______________________________", st["Normal"])]
+    f = _firma(calc)
+    el += [Spacer(1, 10 * mm), Paragraph("Firma del datore di lavoro" + ("" if f else " ______________________________"),
+                                         st["Normal"])] + ([f] if f else [])
     return _pdf(el)
 
 
@@ -495,6 +519,10 @@ def pdf_report(calc, rep) -> bytes:
         el += [t, Spacer(1, 5 * mm)]
     for n in rep["note"]:
         el.append(Paragraph(f"<i>{n}</i>", st["Normal"]))
+    if rep["tipo"] == "dichiarazione":
+        f = _firma(calc)
+        if f:
+            el += [Spacer(1, 2 * mm), Paragraph("Firma del datore di lavoro:", st["Normal"]), f]
     el.append(Spacer(1, 3 * mm))
     el.append(Paragraph(f"Generato il {date.fromisoformat(rep['generato']):%d/%m/%Y} con Colf per Home Assistant.",
                         st["Normal"]))

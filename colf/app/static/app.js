@@ -27,7 +27,12 @@ function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add
 const ym = () => `anno=${S.anno}&mese=${S.mese}`;
 function navMese(d) { S.mese += d; if (S.mese < 1) { S.mese = 12; S.anno--; } if (S.mese > 12) { S.mese = 1; S.anno++; } render(); }
 function meseNav() {
-  return `<button class="b" onclick="navMese(-1)">‹</button><b style="min-width:130px;text-align:center">${S.meta.mesi[S.mese]} ${S.anno}</b><button class="b" onclick="navMese(1)">›</button>`;
+  const o = new Date(S.meta.oggi + "T12:00"), corrente = S.anno === o.getFullYear() && S.mese === o.getMonth() + 1;
+  return `<button class="b" onclick="navMese(-1)">‹</button><b style="min-width:130px;text-align:center">${S.meta.mesi[S.mese]} ${S.anno}</b><button class="b" onclick="navMese(1)">›</button>${corrente ? "" : `<button class="b" onclick="vaiOggi()">Oggi</button>`}`;
+}
+function vaiOggi() {
+  const o = new Date(S.meta.oggi + "T12:00");
+  S.anno = o.getFullYear(); S.mese = o.getMonth() + 1; render();
 }
 // Download senza mai lasciare la pagina: nell'app Home Assistant (iPhone/iPad) aprire il file al posto
 // dell'interfaccia non lascia modo di tornare indietro. Su telefono e tablet il file si scarica in memoria e
@@ -322,7 +327,7 @@ function dlgExtra() {
 async function vAnno() {
   const a = await get(L(`anno?anno=${S.anno}`));
   const s = S.set;
-  let h = `<div class="row"><button class="b" onclick="S.anno--;render()">‹</button><b style="min-width:60px;text-align:center">${S.anno}</b><button class="b" onclick="S.anno++;render()">›</button><span class="sp"></span>
+  let h = `<div class="row"><button class="b" onclick="S.anno--;render()">‹</button><b style="min-width:60px;text-align:center">${S.anno}</b><button class="b" onclick="S.anno++;render()">›</button>${S.anno !== new Date(S.meta.oggi + "T12:00").getFullYear() ? `<button class="b" onclick="vaiOggi()">Anno corrente</button>` : ""}<span class="sp"></span>
     <button class="b" onclick="scarica(L('export/anno.pdf?anno=${S.anno}'))">⬇ PDF riepilogo</button>
     <button class="b" onclick="scarica(L('export/anno.xlsx?anno=${S.anno}'))">⬇ Excel completo</button></div>`;
   h += `<div class="card"><h3>Mesi</h3><table><tr><th>Mese</th><th class="n">Ore</th><th class="n">Lordo</th><th class="n">Trattenute</th><th class="n">13ª / extra</th><th class="n">Netto</th><th class="n">Pagato</th><th class="n">Da pagare</th></tr>`;
@@ -535,10 +540,28 @@ async function vImpostazioni() {
     for (let y = y0; y <= y1; y++) h += `<label class="f">${y}<input type="number" step="0.01" style="width:90px" value="${s.istat_tfr[y] ?? ""}" onchange="setIstat(${y},this.value)"></label>`;
     h += `</div><p class="small muted">Variazione indice FOI dicembre su dicembre (pubblicata dall'ISTAT a gennaio). Vuoto = solo 1,5% fisso.</p></div>`;
   }
+  const ha_firma = S.meta.firma;
+  h += `<div class="card"><h3>Firma del datore di lavoro</h3>
+    ${ha_firma ? `<div class="firma-prev"><img src="api/firma?t=${Date.now()}" alt="Firma"></div>` : `<p class="small muted">Nessuna firma caricata.</p>`}
+    <div class="row" style="margin-top:8px"><label class="b">⬆ ${ha_firma ? "Sostituisci" : "Carica"} firma (PNG o JPG)<input type="file" accept="image/png,image/jpeg" hidden onchange="caricaFirma(this.files[0])"></label>
+    ${ha_firma ? `<button class="b del" onclick="eliminaFirma()">Rimuovi</button>` : ""}</div>
+    ${sw(["firma_automatica", "Apponi la firma in automatico", "Nei PDF scaricati: cedolino (firma datore), riepilogo annuale e dichiarazione dei compensi. La firma della lavoratrice resta da apporre a mano."])}
+    <p class="small muted">Meglio un'immagine su sfondo bianco o trasparente, ritagliata attorno alla firma. Massimo 1,5 MB.</p></div>`;
   h += `<div class="card"><h3>Backup</h3><div class="row"><button class="b" onclick="scarica('backup')">⬇ Scarica backup (JSON)</button>
     <label class="b">⬆ Ripristina da file<input type="file" accept=".json" hidden onchange="ripristina(this.files[0])"></label></div>
     <p class="small muted">Il ripristino sostituisce tutti i dati attuali. Anche i backup di Home Assistant includono i dati dell'add-on.</p></div>`;
   return h;
+}
+async function caricaFirma(file) {
+  if (!file) return;
+  if (!/^image\/(png|jpeg)$/.test(file.type)) return toast("Serve un'immagine PNG o JPG");
+  const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file); });
+  await put("firma", { b64 });
+  S.meta.firma = true; toast("Firma salvata"); render();
+}
+async function eliminaFirma() {
+  if (!confirm("Rimuovere la firma? I PDF usciranno con lo spazio per firmare a mano.")) return;
+  await del("firma"); S.meta.firma = false; render();
 }
 async function salvaSet(d) { S.set = await put("impostazioni", d); toast("Impostazione salvata"); await ricarica(); if (Object.keys(d).some((k) => k.startsWith("mod_"))) render(); }
 function setFascia(a, i, j, v) { const t = S.set.inps_tabelle[a]; if (i === "o") t.oltre24[j] = +v; else t.fasce[i][j] = +v; salvaSet({ inps_tabelle: S.set.inps_tabelle }); }

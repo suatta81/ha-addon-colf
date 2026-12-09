@@ -114,3 +114,9 @@ o un consulente del lavoro.
 ## Supporta il progetto
 
 Se l'add-on ti è utile puoi offrirmi un caffè: [paypal.me/suatta](https://www.paypal.com/paypalme/suatta) ☕
+
+## Firma
+
+In Impostazioni → Firma del datore di lavoro carica un'immagine della tua firma (PNG o JPG, meglio su sfondo
+bianco o trasparente e ritagliata). Con "Apponi la firma in automatico" attivo, la firma compare nei PDF di
+cedolino, riepilogo annuale e dichiarazione dei compensi; spento, i PDF lasciano lo spazio per firmare a mano.

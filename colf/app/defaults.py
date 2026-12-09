@@ -61,6 +61,9 @@ DEFAULT_SETTINGS = {
     "tfr_anticipo_su_maturato": False,    # anticipo max = 70% del maturato − anticipi (se spento: 70% del fondo residuo)
     "precompila_calendario": True,        # i giorni dell'orario contrattuale risultano già lavorati
 
+    # Firma del datore (immagine caricata in Impostazioni)
+    "firma_automatica": True,             # apponi la firma nei PDF scaricati (cedolino, riepilogo anno, dichiarazione)
+
     # Notifiche
     "notify_service": "",                 # es. notify.mobile_app_iphone; vuoto = notifica persistente
     "notifica_ora": 9,
