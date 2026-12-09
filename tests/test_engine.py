@@ -362,3 +362,30 @@ def test_inps_settimane_assenza_e_ore_extra(store):
     assert sett[date(2026, 10, 3)] == 0
     assert sett[date(2026, 10, 10)] == 8
     assert sett[date(2026, 10, 17)] == 5
+
+
+def test_tfr_riepilogo_anticipo(store):
+    store.insert("extra", {"lavoratore_id": store.lid, "anno": 2026, "mese": 3, "tipo": "tfr_anticipo",
+                           "importo": 100, "descrizione": "Anticipo TFR 2025"})
+    c = calc(store)
+    t = c.tfr_riepilogo()
+    assert t["anticipi_dati"] == 100
+    assert t["fondo"] == pytest.approx(t["maturato"] - 100, abs=0.02)
+    assert t["anticipo_max_70"] == pytest.approx(t["fondo"] * 0.7, abs=0.01)
+    assert t["anticipo_gia_quest_anno"]
+    assert t["anticipi_lista"][0]["residuo"] == 100          # non ancora pagato
+    store.save_settings({"tfr_anticipo_su_maturato": True})
+    t2 = calc(store).tfr_riepilogo()
+    assert t2["anticipo_max_70"] == pytest.approx(t["maturato"] * 0.7 - 100, abs=0.02)
+    r = report.genera(calc(store), "tfr", date(2025, 3, 1), date(2026, 12, 8))
+    assert r["sintesi"][1][1] == 100 and len(r["tabelle"][1]["righe"]) == 1
+
+
+def test_tredicesima_riepilogo(store):
+    c = calc(store)
+    r = c.tredicesima_riepilogo(2025)
+    assert r["totale"] == c.tredicesima(2025)
+    assert r["in_busta"] == r["totale"] and r["pagata"] == 0 and r["da_pagare"] == r["totale"]
+    assert [m["mese"] for m in r["mesi"]] == list(range(3, 13))
+    rep = report.genera(c, "tredicesima", date(2025, 1, 1), date(2025, 12, 31), "mese")
+    assert len(rep["tabelle"][0]["righe"]) == 10

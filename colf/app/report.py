@@ -19,6 +19,8 @@ TIPI_REPORT = {
     "presenze": "Presenze",
     "contributi": "Contributi INPS versati",
     "dichiarazione": "Dichiarazione annuale dei compensi",
+    "tfr": "TFR",
+    "tredicesima": "Tredicesima",
 }
 
 CATEGORIE = {"ORD": "Ore lavorate", "FL": "Ore lavorate in festività", "MF": "Maggiorazioni festive",
@@ -467,8 +469,79 @@ def dichiarazione(calc, dal: date, al: date, raggruppa="anno") -> dict:
     return rep
 
 
+# --------------------------------------------------------------------- TFR
+def tfr(calc, dal: date, al: date, raggruppa="anno") -> dict:
+    """Fondo TFR anno per anno, anticipi dati e anticipo massimo alla data di fine periodo."""
+    rep = _base("tfr", dal, al)
+    fino = min(al, calc.oggi)
+    t = calc.tfr_riepilogo(fino)
+    rep["sintesi"] += [[f"TFR maturato al {_it(fino)}", t["maturato"], "eur"],
+                       ["Anticipi già dati", t["anticipi_dati"], "eur"],
+                       ["Fondo residuo", t["fondo"], "eur"],
+                       [f"Anticipo massimo{' dal ' + str(t['anno'] + 1) if t['anticipo_gia_quest_anno'] else ''} "
+                        f"({t['base_70']})", t["anticipo_max_70"], "eur"]]
+    if t["anticipi_da_pagare"] > 0.004:
+        rep["sintesi"].append(["Anticipi registrati ma non ancora pagati", t["anticipi_da_pagare"], "eur"])
+    anni = [x for x in t["anni"] if dal.year <= x["anno"] <= al.year]
+    righe = [{"anno": str(x["anno"]) + (" (in corso)" if x["parziale"] else ""), "fondo_inizio": x["fondo_inizio"],
+              "retribuzione_utile": x["retribuzione_utile"], "quota": x["quota"], "rivalutazione": x["rivalutazione"],
+              "coefficiente": x["coefficiente_pct"], "anticipi": x["anticipi"], "rettifiche": x["rettifiche"],
+              "fondo_fine": x["fondo_fine"]} for x in anni]
+    tab = _tabella("Fondo anno per anno", [
+        ["anno", "Anno", "txt"], ["fondo_inizio", "Fondo inizio", "eur"], ["retribuzione_utile", "Retribuzione utile", "eur"],
+        ["quota", "Quota (/13,5)", "eur"], ["rivalutazione", "Rivalutazione", "eur"], ["coefficiente", "Coeff. %", "num"],
+        ["anticipi", "Anticipi", "eur"], ["rettifiche", "Rettifiche", "eur"], ["fondo_fine", "Fondo fine", "eur"]], righe)
+    if tab["totali"]:
+        for k in ("fondo_inizio", "fondo_fine", "coefficiente", "retribuzione_utile"):
+            tab["totali"].pop(k, None)
+    rep["tabelle"].append(tab)
+    ant = [a for a in t["anticipi_lista"] if (dal.year, dal.month) <= (a["anno"], a["mese"]) <= (al.year, al.month)]
+    rep["tabelle"].append(_tabella("Anticipi e liquidazioni", [
+        ["titolo", "Cedolino", "txt"], ["descrizione", "Voce", "txt"], ["importo", "Importo", "eur"],
+        ["pagato", "Pagato", "eur"], ["residuo", "Da pagare", "eur"]], ant))
+    rep["note"] += [
+        "TFR = retribuzione dell'anno (tredicesima compresa) / 13,5, più la rivalutazione del fondo al 31 dicembre "
+        "precedente (1,5% + 75% dell'inflazione ISTAT FOI). Gli anticipi si tolgono dal fondo.",
+        "CCNL lavoro domestico: l'anticipo si può chiedere non più di una volta l'anno, fino al 70% di quanto maturato."]
+    if t["anticipo_gia_quest_anno"]:
+        rep["note"].append(f"Nel {t['anno']} è già stato dato un anticipo: il prossimo si può chiedere dal {t['anno'] + 1}.")
+    if any(x["istat_mancante"] for x in anni):
+        rep["note"].append("Manca l'indice ISTAT di qualche anno (Impostazioni): rivalutazione calcolata solo all'1,5%.")
+    return rep
+
+
+# ------------------------------------------------------------- tredicesima
+def tredicesima(calc, dal: date, al: date, raggruppa="anno") -> dict:
+    """Tredicesima per anno: maturata, in busta, pagata, da pagare; per mese i ratei."""
+    rep = _base("tredicesima", dal, al)
+    anni = sorted({a for a, _ in _mesi_periodo(calc, dal, al)})
+    riep = [calc.tredicesima_riepilogo(a) for a in anni]
+    rep["sintesi"] += [["Tredicesima maturata", r2(sum(x["maturata"] for x in riep)), "eur"],
+                       ["Pagata", r2(sum(x["pagata"] for x in riep)), "eur"],
+                       ["Da pagare", r2(sum(x["da_pagare"] for x in riep)), "eur"]]
+    if raggruppa == "mese":
+        righe = [{"mese": m["titolo"], "rateo": m["rateo"], "nota": m["motivo"]}
+                 for x in riep for m in x["mesi"] if (dal.year, dal.month) <= (x["anno"], m["mese"]) <= (al.year, al.month)]
+        rep["tabelle"].append(_tabella("Ratei mese per mese", [["mese", "Mese", "txt"], ["rateo", "Rateo", "eur"],
+                                                               ["nota", "Nota", "txt"]], righe))
+    else:
+        righe = [{"anno": str(x["anno"]), "totale": x["totale"], "maturata": x["maturata"], "rettifiche": x["rettifiche"],
+                  "in_busta": x["in_busta"], "pagata": x["pagata"], "da_pagare": x["da_pagare"]} for x in riep]
+        rep["tabelle"].append(_tabella("Per anno", [
+            ["anno", "Anno", "txt"], ["totale", "Totale anno", "eur"], ["maturata", "Maturata a oggi", "eur"],
+            ["rettifiche", "di cui rettifiche", "eur"], ["in_busta", "In busta", "eur"], ["pagata", "Pagata", "eur"],
+            ["da_pagare", "Da pagare", "eur"]], righe))
+    pag = [p | {"anno": str(x["anno"])} for x in riep for p in x["pagamenti"]]
+    rep["tabelle"].append(_tabella("Tredicesima nei cedolini", [
+        ["anno", "Anno", "txt"], ["titolo", "Cedolino", "txt"], ["descrizione", "Voce", "txt"],
+        ["importo", "Importo", "eur"], ["pagato", "Pagato", "eur"], ["residuo", "Da pagare", "eur"]], pag))
+    rep["note"].append("Rateo mensile = paga oraria × ore settimanali × 52 / 12 / 12, nei mesi con almeno 15 giorni "
+                       "di servizio. Si paga a dicembre (o alla cessazione), senza trattenute INPS.")
+    return rep
+
+
 REPORT = {"debiti": debiti, "versamenti": versamenti, "estratto": estratto, "presenze": presenze,
-          "contributi": contributi, "dichiarazione": dichiarazione}
+          "contributi": contributi, "dichiarazione": dichiarazione, "tfr": tfr, "tredicesima": tredicesima}
 
 
 def genera(calc, tipo, dal: date, al: date, raggruppa=None) -> dict:

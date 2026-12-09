@@ -567,6 +567,62 @@ class Calcolo:
                           "parziale": anno == fino.year and ultimo_mese < 12})
         return {"anni": righe, "fondo": r2(fondo), "anticipo_max_70": r2(max(fondo, 0) * 0.7)}
 
+    def _stato_extra(self, e) -> dict:
+        """Pagato e residuo di una voce aggiunta a mano (anticipo TFR, tredicesima manuale...)."""
+        M = self.allocazione()["mesi"].get(f"{e['anno']}-{e['mese']:02d}") or {"voci": []}
+        v = next((x for x in M["voci"] if x["chiave"] == f"EXT|{e['id']}"), None)
+        pagato = v["pagato"] if v else 0.0
+        return {"pagato": r2(pagato), "residuo": r2((e["importo"] or 0) - pagato)}
+
+    def tfr_riepilogo(self, fino: date | None = None) -> dict:
+        """TFR: maturato, anticipi già dati, fondo residuo e anticipo massimo (70%)."""
+        fino = fino or self.oggi
+        t = self.tfr(fino)
+        maturato = sum(x["quota"] + x["rivalutazione"] + x["rettifiche"] for x in t["anni"])
+        anticipi = []
+        for e in sorted(self.extra, key=lambda e: (e["anno"], e["mese"], e["id"])):
+            if e["tipo"] in ("tfr_anticipo", "tfr_saldo") and (e["anno"], e["mese"]) <= (fino.year, fino.month):
+                anticipi.append({"anno": e["anno"], "mese": e["mese"], "titolo": f"{MESI[e['mese']]} {e['anno']}",
+                                 "tipo": e["tipo"], "descrizione": e["descrizione"] or e["tipo"],
+                                 "importo": r2(e["importo"] or 0)} | self._stato_extra(e))
+        dati = sum(a["importo"] for a in anticipi)
+        if self.s.get("tfr_anticipo_su_maturato"):
+            massimo, base = 0.7 * maturato - dati, "70% del maturato meno gli anticipi già dati"
+        else:
+            massimo, base = 0.7 * t["fondo"], "70% del fondo residuo"
+        quest_anno = [a for a in anticipi if a["tipo"] == "tfr_anticipo" and a["anno"] == fino.year]
+        return t | {"maturato": r2(maturato), "anticipi_lista": anticipi, "anticipi_dati": r2(dati),
+                    "anticipi_da_pagare": r2(sum(a["residuo"] for a in anticipi)),
+                    "anticipo_max_70": r2(max(massimo, 0.0)), "base_70": base,
+                    "anticipo_gia_quest_anno": bool(quest_anno), "anno": fino.year}
+
+    def tredicesima_riepilogo(self, anno) -> dict:
+        """Tredicesima di un anno: ratei mese per mese, quanto è stato pagato e quanto resta."""
+        mesi = [{"mese": m, "titolo": f"{MESI[m]} {anno}", "rateo": r2(self.rateo_tredicesima(anno, m)),
+                 "matura": self.mese_matura(anno, m)[0], "motivo": self.mese_matura(anno, m)[1]}
+                for m in range(1, 13) if self.in_servizio_mese(anno, m)]
+        rett = r2(sum(r["valore"] or 0 for r in self.rettifiche
+                      if r["tipo"] == "tredicesima" and d(r["data"]).year == anno))
+        totale = self.tredicesima(anno)
+        ultimo = min(12, self.oggi.month) if anno == self.oggi.year else 12
+        maturata = self.tredicesima(anno, ultimo) if anno <= self.oggi.year else 0.0
+        pagamenti = []
+        for rif, M in self.allocazione()["mesi"].items():
+            a, m = (int(x) for x in rif.split("-"))
+            for v in M["voci"]:
+                if v["chiave"] == f"13A|{anno}":
+                    pagamenti.append({"titolo": f"{MESI[m]} {a}", "descrizione": v["descrizione"],
+                                      "importo": r2(v["netto"]), "pagato": r2(v["pagato"]), "residuo": r2(v["residuo"])})
+        for e in self.extra:
+            if e["tipo"] == "tredicesima" and e["anno"] == anno:
+                pagamenti.append({"titolo": f"{MESI[e['mese']]} {e['anno']}", "descrizione": e["descrizione"] or "Tredicesima",
+                                  "importo": r2(e["importo"] or 0)} | self._stato_extra(e))
+        in_busta = r2(sum(p["importo"] for p in pagamenti))
+        pagata = r2(sum(p["pagato"] for p in pagamenti))
+        return {"anno": anno, "mesi": mesi, "rettifiche": rett, "totale": totale, "maturata": r2(maturata),
+                "in_busta": in_busta, "pagata": pagata, "da_pagare": r2(max(totale, in_busta) - pagata),
+                "pagamenti": pagamenti}
+
     def in_servizio_mese(self, anno, mese):
         return any(self.in_servizio(g) for g in self.giorni_mese(anno, mese))
 
@@ -647,7 +703,7 @@ class Calcolo:
             out["tredicesima"] = {"anno": o.year, "maturata": self.tredicesima(o.year, o.month),
                                   "totale_anno": self.tredicesima(o.year)}
         if self.s["mod_tfr"]:
-            out["tfr"] = self.tfr()
+            out["tfr"] = self.tfr_riepilogo()
         if self.s["mod_permessi"]:
             out["permessi"] = self.permessi(o.year)
         if self.s["mod_inps"] or self.s["mod_cassa_colf"]:

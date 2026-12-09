@@ -269,6 +269,17 @@ def anno(lid):
     return jsonify(out)
 
 
+@app.get("/api/lavoratori/<int:lid>/tfr")
+def tfr_riepilogo(lid):
+    return jsonify(calc(lid).tfr_riepilogo())
+
+
+@app.get("/api/lavoratori/<int:lid>/tredicesima")
+def tredicesima_riepilogo(lid):
+    c = calc(lid)
+    return jsonify(c.tredicesima_riepilogo(int(request.args.get("anno") or c.oggi.year)))
+
+
 # ----------------------------------------------------------------- export
 def _file(dati, nome, tipo):
     return Response(dati, mimetype=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}"'})

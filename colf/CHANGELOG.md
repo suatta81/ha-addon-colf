@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+- **Lavoratrice → TFR**: maturato dall'assunzione, anticipi già dati (con stato di pagamento), fondo da liquidare
+  e quanto si può anticipare ora (70%, un anticipo all'anno come da CCNL).
+- **Lavoratrice → Tredicesima** dell'anno: totale, maturata a oggi, pagata, da pagare.
+- **Panoramica**: il riquadro TFR mostra il fondo da liquidare, maturato meno anticipi e l'anticipo possibile.
+- **Nuovi report** TFR (anno per anno, anticipi) e Tredicesima (per anno o ratei per mese), in Excel, CSV e PDF.
+- Nuova regola facoltativa: anticipo TFR calcolato come 70% del maturato meno gli anticipi già dati.
+
 ## 1.6.2
 - Impostazioni: l'interruttore della **Cassa Colf** è ora nel suo riquadro ("Versiamo la Cassa Colf");
   le tariffe compaiono solo se è attivo.

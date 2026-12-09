@@ -48,6 +48,8 @@ singolarmente in Impostazioni → Report disponibili.
 | **Debiti** | Voci ancora da pagare (residuo, scadenza, giorni di ritardo) e contributi INPS non versati | per voce, per mese, per tipo di voce |
 | **Versamenti** | Pagamenti e rettifiche pagate nel periodo, con riferimento del bonifico e voci saldate | ogni versamento, per mese, per tipo |
 | **Estratto conto** | Ogni cedolino addebitato alla sua scadenza, ogni pagamento accreditato, saldo progressivo | movimenti, per mese |
+| **TFR** | Fondo anno per anno, anticipi e liquidazioni, anticipo massimo (70%) | per anno |
+| **Tredicesima** | Totale, maturata, in busta, pagata e da pagare | per anno, ratei per mese |
 | **Presenze** | Ore lavorate, in festività, ferie, permessi, malattia, non retribuite, festività pagate | per mese, per giorno |
 | **Contributi INPS versati** | Contributi pagati nell'anno (criterio di cassa) e quota deducibile nel 730 | per anno, ogni versamento |
 | **Dichiarazione annuale dei compensi** | Riepilogo annuo da consegnare alla lavoratrice | per anno |

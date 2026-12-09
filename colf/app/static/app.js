@@ -149,7 +149,7 @@ async function vPanoramica() {
   if (p.mese_corrente) h += kpi(`Netto ${p.mese_corrente.titolo}`, eur(p.mese_corrente.netto), `${num(p.mese_corrente.ore_lavorate)} ore · entro il ${dt(p.mese_corrente.scadenza_pagamento)}`);
   h += kpi("Ferie residue", `${num(p.ferie_residue)} h`, `maturate ${num(p.ferie_maturate)} · godute ${num(p.ferie_godute)} dall'assunzione`, p.ferie_residue < -0.01 ? "bad" : "");
   if (p.tredicesima) h += kpi(`Tredicesima ${p.tredicesima.anno}`, eur(p.tredicesima.maturata), `su ${eur(p.tredicesima.totale_anno)} dell'anno intero`);
-  if (p.tfr) h += kpi("TFR maturato", eur(p.tfr.fondo), `anticipo max 70%: ${eur(p.tfr.anticipo_max_70)}`);
+  if (p.tfr) h += kpi("TFR da liquidare", eur(p.tfr.fondo), p.tfr.anticipi_dati ? `maturato ${eur(p.tfr.maturato)} − anticipi ${eur(p.tfr.anticipi_dati)} · ${p.tfr.anticipo_gia_quest_anno ? `prossimo anticipo dal ${p.tfr.anno + 1}, fino a ${eur(p.tfr.anticipo_max_70)}` : `anticipabile ora ${eur(p.tfr.anticipo_max_70)}`}` : `anticipabile ora fino a ${eur(p.tfr.anticipo_max_70)} (70%)`);
   if (p.permessi) h += kpi(`Permessi ${p.permessi.anno}`, `${num(p.permessi.residui)} h`, `usate ${num(p.permessi.usati)} su ${num(p.permessi.spettanti)}`);
   h += `<div class="kpi"><div class="l">Paga oraria lorda</div><div class="v">${eur(p.paga.paga_oraria)}</div><div class="s">${esc(p.lavoratore.ore_settimanali)} ore/settimana</div></div>`;
   h += `</div>`;
@@ -367,6 +367,32 @@ async function vLavoratore() {
   h += paghe.map((p) => `<tr><td>${dt(p.dal)}</td><td class="n">${eur(p.paga_oraria)}</td><td class="n">${p.paga_base ? eur(p.paga_base) : ""}</td><td class="n">${p.superminimo ? eur(p.superminimo) : ""}</td><td class="n">${p.netto_fisso ? eur(p.netto_fisso) : ""}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="delRiga('paghe',${p.id})">✕</button></td></tr>`).join("");
   h += `</table><div class="row" style="margin-top:10px"><button class="b" onclick="dlgPaga()">Aggiungi paga / scatto</button></div>
     <p class="small muted">Ogni riga vale dalla data indicata. "Netto fisso" è facoltativo: se lo compili, la trattenuta diventa lordo − netto invece di quella calcolata dalle tabelle INPS.</p></div>`;
+  if (S.set.mod_tfr) {
+    const t = await get(L("tfr"));
+    h += `<div class="card"><h3>TFR</h3><div class="grid">`;
+    h += kpi("Maturato dall'assunzione", eur(t.maturato), "quote annue + rivalutazione");
+    h += kpi("Anticipi già dati", eur(t.anticipi_dati), t.anticipi_lista.length ? `${t.anticipi_lista.length} ${t.anticipi_lista.length === 1 ? "anticipo" : "anticipi"}` : "nessuno");
+    h += kpi("Fondo da liquidare", eur(t.fondo), "spetterebbe oggi alla cessazione");
+    h += t.anticipo_gia_quest_anno
+      ? kpi("Anticipabile ora", eur(0), `già anticipato nel ${t.anno}: dal ${t.anno + 1} fino a circa ${eur(t.anticipo_max_70)}`)
+      : kpi("Anticipabile ora", eur(t.anticipo_max_70), t.base_70, "ok");
+    h += `</div>`;
+    if (t.anticipi_lista.length) {
+      h += `<table><tr><th>Cedolino</th><th>Voce</th><th class="n">Importo</th><th class="n">Pagato</th><th class="n">Da pagare</th></tr>`;
+      h += t.anticipi_lista.map((a) => `<tr><td><a href="#" onclick="apriCedolino('${a.anno}-${String(a.mese).padStart(2, "0")}');return false">${esc(a.titolo)}</a></td><td>${esc(a.descrizione)}</td><td class="n">${eur(a.importo)}</td><td class="n">${eur(a.pagato)}</td><td class="n">${a.residuo > 0.004 ? `<b>${eur(a.residuo)}</b>` : eur(0)}</td></tr>`).join("") + `</table>`;
+    }
+    h += `<p class="small muted">Gli anticipi si inseriscono nel cedolino del mese con "Aggiungi voce" → Anticipo TFR. Il CCNL permette un anticipo all'anno, fino al 70% di quanto maturato. Dettaglio anno per anno in Anno e nel report TFR.</p></div>`;
+  }
+  if (S.set.mod_tredicesima) {
+    const a = new Date(S.meta.oggi + "T12:00").getFullYear();
+    const r = await get(L(`tredicesima?anno=${a}`));
+    h += `<div class="card"><h3>Tredicesima ${a}</h3><div class="grid">`;
+    h += kpi("Totale dell'anno", eur(r.totale), "se lavora fino a dicembre");
+    h += kpi("Maturata a oggi", eur(r.maturata), `${r.mesi.filter((m) => m.matura && m.mese <= new Date(S.meta.oggi + "T12:00").getMonth() + 1).length} ratei`);
+    h += kpi("Pagata", eur(r.pagata), r.in_busta ? `in busta ${eur(r.in_busta)}` : "non ancora in busta");
+    h += kpi("Da pagare", eur(r.da_pagare), S.set.tredicesima_in_dicembre ? "nel cedolino di dicembre" : "da aggiungere come voce", r.da_pagare < 0.005 ? "ok" : a < new Date(S.meta.oggi + "T12:00").getFullYear() ? "bad" : "");
+    h += `</div></div>`;
+  }
   const rett = await get(L("rettifiche"));
   h += `<div class="card"><h3>Rettifiche manuali</h3><table><tr><th>Data</th><th>Tipo</th><th class="n">Valore</th><th>Pagato il</th><th>Riferimento</th><th>Nota</th><th></th></tr>`;
   h += rett.map((r) => `<tr><td>${dt(r.data)}</td><td>${esc(TIPI_RETT[r.tipo] || r.tipo)}</td><td class="n">${num(r.valore)}</td><td>${dt(r.data_pagamento)}</td><td>${esc(r.rif_bonifico)}</td><td>${esc(r.nota)}</td><td><button class="b sm del" onclick="delRiga('rettifiche',${r.id})">✕</button></td></tr>`).join("");
@@ -449,6 +475,7 @@ const REGOLE = [
   ["festa_4_ottobre", "San Francesco (4 ottobre) festivo dal 2026", "Legge 151/2025."],
   ["domenica_maggiorata", "Ore lavorate di domenica come festive", "Applica la maggiorazione anche alla domenica."],
   ["inps_ore_settimane", "Ore contributi come l'INPS (settimane da domenica a sabato)", "Ogni settimana conta l'orario del contratto (ferie e festività comprese), nel mese del suo sabato: è il conteggio degli avvisi pagoPA. Si tolgono le ore non retribuite e si aggiungono quelle pagate oltre l'orario. La trattenuta in busta segue le stesse ore. Se spento contano le ore effettivamente pagate, festività da 1/6 comprese."],
+  ["tfr_anticipo_su_maturato", "Anticipo TFR: 70% del maturato meno gli anticipi già dati", "Calcolo più prudente per un secondo anticipo. Se spento: 70% del fondo che spetterebbe oggi alla cessazione (art. 2120 c.c.)."],
   ["precompila_calendario", "Calendario già compilato con l'orario contrattuale", "I giorni previsti dal contratto (es. il giovedì) risultano lavorati in automatico, fino alla fine del mese corrente. Tocca un giorno per modificarlo o svuotarlo: resterà come lo lasci."],
   ["usa_eccedenze", "Un pagamento in eccesso salda i debiti più vecchi", "Quello che paghi in più rispetto alle voci scelte copre prima le altre voci del mese, poi le voci aperte dei mesi precedenti. Se spento resta come credito."],
   ["permessi_riproporziona", "Permessi riproporzionati sotto le 30 ore settimanali", "CCNL: le ore annue di permesso retribuito si riducono in proporzione all'orario (es. 5 ore a settimana: 12 × 5/30 = 2 ore l'anno). Se spento valgono le ore piene."],
@@ -526,6 +553,8 @@ const REPORT = {
   presenze: ["Presenze", "Ore lavorate, ferie, permessi, malattia e assenze.", [["mese", "Per mese"], ["dettaglio", "Per giorno"]]],
   contributi: ["Contributi INPS versati", "Contributi pagati nell'anno, con la quota deducibile per il 730.", [["anno", "Per anno di pagamento"], ["dettaglio", "Ogni versamento"]]],
   dichiarazione: ["Dichiarazione annuale dei compensi", "Riepilogo annuo da consegnare alla lavoratrice per la sua dichiarazione dei redditi.", [["anno", "Per anno"]]],
+  tfr: ["TFR", "Fondo maturato anno per anno, anticipi già dati e quanto si può ancora anticipare.", [["anno", "Per anno"]]],
+  tredicesima: ["Tredicesima", "Tredicesima maturata, pagata e da pagare, con i ratei mese per mese.", [["anno", "Per anno"], ["mese", "Per mese"]]],
 };
 function fmtCella(v, f) {
   if (v === null || v === undefined || v === "") return "";

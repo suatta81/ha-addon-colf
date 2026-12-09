@@ -41,6 +41,8 @@ DEFAULT_SETTINGS = {
     "report_presenze": True,
     "report_contributi": True,
     "report_dichiarazione": True,
+    "report_tfr": True,
+    "report_tredicesima": True,
 
     # Regole di calcolo
     "tredicesima_in_dicembre": True,      # aggiunge la tredicesima nel cedolino di dicembre
@@ -56,6 +58,7 @@ DEFAULT_SETTINGS = {
     "giorno_pagamento": 5,                # stipendio entro il giorno N del mese successivo
     "usa_eccedenze": True,                # un pagamento in eccesso salda i debiti più vecchi
     "inps_ore_settimane": True,           # ore INPS come l'INPS: orario settimanale × settimane (dom-sab) del mese
+    "tfr_anticipo_su_maturato": False,    # anticipo max = 70% del maturato − anticipi (se spento: 70% del fondo residuo)
     "precompila_calendario": True,        # i giorni dell'orario contrattuale risultano già lavorati
 
     # Notifiche
