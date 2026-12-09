@@ -178,3 +178,6 @@ body.ro #dlg [onclick^="this.form"] { display: none !important; }
 button.b.dlp, a.b.dlp { background: var(--pri); color: var(--pri-fg); border-color: var(--pri); }
 .firma-prev { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: inline-block; }
 .firma-prev img { max-width: 260px; max-height: 90px; display: block; }
+.fonte { margin-top: 2px; }
+.fonte .b.sm.del { padding: 0 6px; margin-left: 4px; }
+.fonte-dett { margin-left: 12px; font-style: normal; overflow-wrap: break-word; }

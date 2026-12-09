@@ -257,11 +257,22 @@ function rifBreve(t) {
   const breve = m ? m[1] : String(t).length > 40 ? String(t).slice(0, 38) + "…" : String(t);
   return `<span class="rif" title="${esc(t)}">${esc(breve)}</span>`;
 }
+function meseRif(r) { const [a, m] = String(r || "").split("-"); return m ? `${S.meta.mesi[+m]} ${a}` : esc(r); }
 function fontiTesto(x) {
-  const righe = (x.fonti || []).map((f) => `<div>${eur(f.importo)} ${f.tipo === "rettifica" ? "rettifica" : "il " + dt(f.data)}${f.rif_bonifico ? " · " + rifBreve(f.rif_bonifico) : ""}${f.eccedenza ? ` <i>(eccedenza di ${esc(f.mese)})</i>` : ""}</div>`);
+  const righe = (x.fonti || []).map((f) => {
+    const pag = f.tipo === "pagamento";
+    const rifLungo = f.rif_bonifico && rifBreve(f.rif_bonifico).includes("…") || /(?:codice\s+riferimento|CRO|TRN)/i.test(f.rif_bonifico || "");
+    const dett = [f.nota ? esc(f.nota) : "", rifLungo ? `<span class="rif">${esc(f.rif_bonifico)}</span>` : ""].filter(Boolean).join("<br>");
+    return `<div class="fonte"><div>${eur(f.importo)} ${pag ? "il " + dt(f.data) : "rettifica"}${f.rif_bonifico ? " · " + rifBreve(f.rif_bonifico) : ""}${f.eccedenza ? ` <i>(eccedenza di ${meseRif(f.mese)})</i>` : ""}${pag ? ` <button class="b sm del" title="Elimina questo pagamento" onclick="eliminaFonte(${f.id},${f.totale ?? f.importo},'${esc(f.data || "")}','${esc(f.mese)}')">✕</button>` : ""}</div>${dett ? `<div class="fonte-dett">${dett}</div>` : ""}</div>`;
+  });
   if (righe.length <= 1) return righe.join("");
   const tot = x.fonti.reduce((a, f) => a + f.importo, 0);
   return `<details><summary>pagata con ${righe.length} versamenti (${eur(tot)})</summary>${righe.join("")}</details>`;
+}
+async function eliminaFonte(id, totale, data, mese) {
+  const altro = mese !== `${S.anno}-${String(S.mese).padStart(2, "0")}`;
+  if (!confirm(`Eliminare il pagamento di ${eur(totale)} del ${dt(data)}${altro ? ` (registrato su ${meseRif(mese)})` : ""}?\nViene tolto da tutti i mesi su cui era stato distribuito.`)) return;
+  await del(`pagamenti/${id}`); render();
 }
 function rigaVoce(x, ore, tariffa, lordo) {
   const st = STATO[x.stato];
@@ -298,7 +309,7 @@ async function vCedolino() {
   if (c.pagamenti.length) {
     const descr = Object.fromEntries([...c.righe, ...c.non_soggette].map((x) => [x.chiave, x.descrizione]));
     h += `<div class="card"><h3>Pagamenti registrati</h3><table class="resp"><tr><th>Data</th><th class="n">Importo</th><th>Riferimento</th><th>Voci</th><th>Nota</th><th></th></tr>`;
-    h += c.pagamenti.map((p) => { const v = JSON.parse(p.voci || "[]"); return `<tr><td>${dt(p.data)}<span class="solo-tel"> · ${eur(p.importo)}</span></td><td class="n vuota">${eur(p.importo)}</td><td class="small" data-label="Riferimento">${rifBreve(p.rif_bonifico)}</td><td class="small" data-label="Voci">${v.length ? v.map((k) => esc(descr[k] || k)).join(", ") : "tutto il mese"}</td><td data-label="Nota">${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`; }).join("") + `</table></div>`;
+    h += c.pagamenti.map((p) => { const v = JSON.parse(p.voci || "[]"); return `<tr><td>${dt(p.data)}<span class="solo-tel"> · ${eur(p.importo)}</span></td><td class="n vuota">${eur(p.importo)}</td><td class="small" data-label="Riferimento"><span class="rif">${esc(p.rif_bonifico)}</span></td><td class="small" data-label="Voci">${v.length ? v.map((k) => esc(descr[k] || k)).join(", ") : "tutto il mese"}</td><td data-label="Nota">${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`; }).join("") + `</table></div>`;
   }
   return h;
 }

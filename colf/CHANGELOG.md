@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1
+- **Cedolino, versamenti di ogni voce**: sotto ogni versamento compaiono la nota e il testo completo del
+  riferimento del bonifico, e c'è la ✕ per eliminare il pagamento anche quando arriva da un altro mese
+  (eccedenza). Il pagamento viene tolto da tutti i mesi su cui era distribuito.
+- Nella tabella "Pagamenti registrati" il riferimento del bonifico è mostrato per intero.
+
 ## 1.8.0
 - **Firma del datore**: in Impostazioni si carica un'immagine PNG o JPG; con "Apponi la firma in automatico"
   compare nei PDF di cedolino, riepilogo annuale e dichiarazione dei compensi. Inclusa nel backup.

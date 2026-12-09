@@ -429,7 +429,7 @@ class Calcolo:
                 if p["riferimento"] != rif:
                     continue
                 fonte = {"tipo": "pagamento", "id": p["id"], "data": p["data"], "rif_bonifico": p.get("rif_bonifico"),
-                         "mese": rif}
+                         "nota": p.get("nota"), "totale": float(p["importo"] or 0), "mese": rif}
                 resto = float(p["importo"] or 0)
                 scelte = json.loads(p.get("voci") or "[]")
                 if scelte:
