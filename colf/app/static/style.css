@@ -132,8 +132,24 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   dialog .row .b { flex: 1 1 auto; }
 }
 a { color: var(--pri); }
+.rif { word-break: break-all; }
+.solo-tel { display: none; }
+details summary { cursor: pointer; }
+table.ced td { overflow-wrap: break-word; }
 @media (max-width: 700px) {
+  table.ced { width: 100%; table-layout: fixed; }
   table.ced td, table.ced th { padding: 6px 3px; font-size: 14px; }
+  table.ced .tar, table.ced .lor { display: none; }      /* su telefono: voce, ore, netto, stato */
+  table.ced th.chk, table.ced td.chk { width: 30px; }
+  table.ced th:nth-child(3), table.ced td:nth-child(3) { width: 38px; }
+  table.ced th:nth-child(6), table.ced td:nth-child(6) { width: 76px; }
+  table.ced th:nth-child(7), table.ced td:nth-child(7) { width: 78px; }
+  table.ced td:nth-child(2) { font-size: 14px; }
+  table.ced .st { white-space: normal; display: inline-block; text-align: center; }
+  table.ced td input[type=checkbox] { width: 22px; height: 22px; }
+  .azioni-ced .b { flex: 1 1 100%; }
+  .azioni-ced .sp { display: none; }
+  .solo-tel { display: inline; }
 }
 .st { font-size: 12px; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
 .st.ok { background: #dcfce7; color: #166534; } .st.warn { background: #fef3c7; color: #92400e; } .st.bad { background: #fee2e2; color: #991b1b; }

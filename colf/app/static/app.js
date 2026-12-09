@@ -245,8 +245,18 @@ async function compila(sovrascrivi) {
 
 // --------------------------------------------------------------- cedolino
 const STATO = { pagata: ["✓ pagata", "ok"], parziale: ["parziale", "warn"], da_pagare: ["da pagare", "bad"] };
+// riferimento bonifico breve: dal testo copiato dalla banca tiene solo il codice (il testo intero resta nel tooltip)
+function rifBreve(t) {
+  if (!t) return "";
+  const m = String(t).match(/(?:codice\s+riferimento|CRO|TRN)\s*:?\s*([A-Z0-9]{8,})/i);
+  const breve = m ? m[1] : String(t).length > 40 ? String(t).slice(0, 38) + "…" : String(t);
+  return `<span class="rif" title="${esc(t)}">${esc(breve)}</span>`;
+}
 function fontiTesto(x) {
-  return (x.fonti || []).map((f) => `${eur(f.importo)} ${f.tipo === "rettifica" ? "rettifica" : "il " + dt(f.data)}${f.rif_bonifico ? " · " + esc(f.rif_bonifico) : ""}${f.eccedenza ? ` <i>(eccedenza di ${esc(f.mese)})</i>` : ""}`).join("; ");
+  const righe = (x.fonti || []).map((f) => `<div>${eur(f.importo)} ${f.tipo === "rettifica" ? "rettifica" : "il " + dt(f.data)}${f.rif_bonifico ? " · " + rifBreve(f.rif_bonifico) : ""}${f.eccedenza ? ` <i>(eccedenza di ${esc(f.mese)})</i>` : ""}</div>`);
+  if (righe.length <= 1) return righe.join("");
+  const tot = x.fonti.reduce((a, f) => a + f.importo, 0);
+  return `<details><summary>pagata con ${righe.length} versamenti (${eur(tot)})</summary>${righe.join("")}</details>`;
 }
 function rigaVoce(x, ore, tariffa, lordo) {
   const st = STATO[x.stato];
@@ -266,7 +276,7 @@ async function vCedolino() {
     <tr><th class="chk"></th><th>Voce</th><th class="n">Ore</th><th class="n tar">Tariffa</th><th class="n lor">Lordo</th><th class="n">Netto</th><th class="n">Stato</th></tr>`;
   h += c.righe.map((r) => rigaVoce(r, num(r.ore), r.tariffa ? eur(r.tariffa) : "", eur(r.importo))).join("");
   if (!c.righe.length) h += `<tr><td></td><td colspan="6" class="muted">Nessuna ora registrata: compila il calendario.</td></tr>`;
-  const tot = (lab, val, cls = "", stile = "") => `<tr class="${cls}"><td></td><td colspan="4">${lab}</td><td class="n" style="${stile}">${val}</td><td></td></tr>`;
+  const tot = (lab, val, cls = "", stile = "") => `<tr class="${cls}"><td class="chk"></td><td colspan="2">${lab}</td><td class="tar"></td><td class="lor"></td><td class="n" style="${stile}">${val}</td><td></td></tr>`;
   h += tot("Totale lordo", eur(c.lordo), "tot");
   if (c.trattenuta_inps) h += tot(`Trattenuta contributi a carico lavoratrice <span class="muted small">(${num(c.ore_retribuite_inps)} ore)</span>`, eur(-c.trattenuta_inps));
   h += tot("Netto ore", eur(c.netto_ore));
@@ -276,14 +286,14 @@ async function vCedolino() {
   if (c.credito > 0.004) h += tot(`Credito non ancora usato <span class="muted small">(pagato in più)</span>`, eur(-c.credito));
   h += tot("Resta da pagare", eur(c.da_pagare), "tot", `color:${c.da_pagare > 0.01 ? "var(--bad)" : "var(--ok)"}`) + `</table>
     <p class="small muted">Spunta le voci che hai pagato e premi "Paga voci selezionate": puoi indicare un importo diverso, la data e il riferimento del bonifico.</p>
-    <div class="row" style="margin-top:8px"><button class="b pri" id="btn-sel" disabled onclick="pagaSelezionate('${c.riferimento}')">Paga voci selezionate</button>
+    <div class="row azioni-ced" style="margin-top:8px"><button class="b pri" id="btn-sel" disabled onclick="pagaSelezionate('${c.riferimento}')">Paga voci selezionate</button>
     <button class="b" onclick="dlgPagamento('stipendio','${c.riferimento}',${Math.max(c.da_pagare, 0)})">Registra pagamento del mese</button>
     <button class="b" onclick="dlgExtra()">Aggiungi voce (anticipo TFR, rimborso…)</button>
     <span class="sp"></span><span class="muted small">Pagamento entro il ${dt(c.scadenza_pagamento)}</span></div></div>`;
   if (c.pagamenti.length) {
     const descr = Object.fromEntries([...c.righe, ...c.non_soggette].map((x) => [x.chiave, x.descrizione]));
-    h += `<div class="card"><h3>Pagamenti registrati</h3><table><tr><th>Data</th><th class="n">Importo</th><th>Riferimento</th><th>Voci</th><th>Nota</th><th></th></tr>`;
-    h += c.pagamenti.map((p) => { const v = JSON.parse(p.voci || "[]"); return `<tr><td>${dt(p.data)}</td><td class="n">${eur(p.importo)}</td><td>${esc(p.rif_bonifico)}</td><td class="small">${v.length ? v.map((k) => esc(descr[k] || k)).join(", ") : "tutto il mese"}</td><td>${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`; }).join("") + `</table></div>`;
+    h += `<div class="card"><h3>Pagamenti registrati</h3><table class="resp"><tr><th>Data</th><th class="n">Importo</th><th>Riferimento</th><th>Voci</th><th>Nota</th><th></th></tr>`;
+    h += c.pagamenti.map((p) => { const v = JSON.parse(p.voci || "[]"); return `<tr><td>${dt(p.data)}<span class="solo-tel"> · ${eur(p.importo)}</span></td><td class="n vuota">${eur(p.importo)}</td><td class="small" data-label="Riferimento">${rifBreve(p.rif_bonifico)}</td><td class="small" data-label="Voci">${v.length ? v.map((k) => esc(descr[k] || k)).join(", ") : "tutto il mese"}</td><td data-label="Nota">${esc(p.nota)}</td><td><button class="b sm del" onclick="eliminaPag(${p.id})">✕</button></td></tr>`; }).join("") + `</table></div>`;
   }
   return h;
 }

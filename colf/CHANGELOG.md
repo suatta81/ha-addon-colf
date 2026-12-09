@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1
+- **Cedolino su telefono**: la tabella sta nello schermo (voce, ore, netto, stato; tariffa e lordo nascosti),
+  pulsanti a tutta larghezza, pagamenti registrati come schede.
+- Riferimento del bonifico abbreviato al codice (il testo completo resta al passaggio del mouse);
+  una voce pagata con più versamenti mostra il riepilogo, il dettaglio si apre toccandolo.
+
 ## 1.7.0
 - **Lavoratrice → TFR**: maturato dall'assunzione, anticipi già dati (con stato di pagamento), fondo da liquidare
   e quanto si può anticipare ora (70%, un anticipo all'anno come da CCNL).
