@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0
+- **PDF del cedolino con le voci scelte**: al download del PDF si scelgono le voci da includere, con le scorciatoie
+  "Solo tredicesima" e "Stipendio senza tredicesima". Totali, trattenute e pagamenti sono ricalcolati sulle voci
+  scelte. Interruttore in Impostazioni: "PDF del cedolino: scegli le voci".
+- **PDF dell'anticipo TFR**: dal cedolino (accanto alla voce) e da Lavoratrice → TFR. Contiene il maturato,
+  gli anticipi precedenti, il fondo prima e dopo, il limite del 70%, la maturazione anno per anno, i pagamenti
+  e lo spazio per le firme (con la firma del datore se attiva).
+
 ## 1.8.1
 - **Cedolino, versamenti di ogni voce**: sotto ogni versamento compaiono la nota e il testo completo del
   riferimento del bonifico, e c'è la ✕ per eliminare il pagamento anche quando arriva da un altro mese

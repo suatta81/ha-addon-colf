@@ -293,21 +293,68 @@ def _firma(calc, larghezza=45 * mm, altezza_max=18 * mm):
         return None
 
 
-def pdf_cedolino(calc, anno, mese) -> bytes:
+TREDICESIMA = ("13A", "tredicesima")
+
+
+def _filtra_cedolino(c, voci):
+    """Cedolino ridotto alle sole voci scelte (es. la tredicesima pagata a parte): totali ricalcolati."""
+    voci = set(voci)
+    righe = [x for x in c["righe"] if x["chiave"] in voci]
+    ns = [x for x in c["non_soggette"] if x["chiave"] in voci]
+    lordo = round(sum(x["importo"] for x in righe), 2)
+    tratt = round(sum(x["importo"] - x.get("netto", x["importo"]) for x in righe), 2)
+    tutte_ore = len(righe) == len(c["righe"])
+    netto = round(lordo - tratt + sum(x["importo"] for x in ns), 2)
+    fonti = [dict(f, voce=x["descrizione"]) for x in righe + ns for f in x.get("fonti") or []]
+    if all(x.get("codice") in TREDICESIMA for x in righe + ns):
+        sottotitolo = "Tredicesima"
+    elif not any(x.get("codice") in TREDICESIMA for x in righe + ns) and tutte_ore and \
+            len(ns) == sum(1 for x in c["non_soggette"] if x.get("codice") not in TREDICESIMA):
+        sottotitolo = "Stipendio"
+    else:
+        sottotitolo = "Voci selezionate"
+    return c | {"righe": righe, "non_soggette": ns, "lordo": lordo, "trattenuta_inps": tratt,
+                "ore_retribuite_inps": c["ore_retribuite_inps"] if tutte_ore else sum(x["ore"] or 0 for x in righe),
+                "netto_ore": round(lordo - tratt, 2), "netto": netto, "fonti": fonti,
+                "da_pagare": round(sum(max(x.get("residuo") or 0, 0) for x in righe + ns), 2),
+                "giorni": c["giorni"] if righe else [], "sottotitolo": sottotitolo}
+
+
+def _data_it(s):
+    return f"{date.fromisoformat(s):%d/%m/%Y}" if s else ""
+
+
+def pdf_cedolino(calc, anno, mese, voci=None) -> bytes:
     c = calc.cedolino(anno, mese)
+    if voci:
+        c = _filtra_cedolino(c, voci)
     st = _stili()
-    el = _intest_pdf(calc, f"Prospetto paga – {c['titolo']}", st)
+    el = _intest_pdf(calc, f"Prospetto paga – {c['titolo']}" + (f" · {c['sottotitolo']}" if voci else ""), st)
     righe = [["Voce", "Ore", "Tariffa", "Importo", "Stato"]]
     righe += [[x["descrizione"], num(x["ore"]), eur(x["tariffa"]) if x["tariffa"] else "", eur(x["importo"]),
                _stato(x)] for x in c["righe"]]
-    righe += [["Totale lordo", "", "", eur(c["lordo"]), ""],
-              ["Trattenuta contributi INPS/Cassa Colf a carico lavoratore", num(c["ore_retribuite_inps"]), "",
-               eur(-c["trattenuta_inps"]), ""],
-              ["Netto ore", "", "", eur(c["netto_ore"]), ""]]
+    if c["righe"] or not voci:
+        righe += [["Totale lordo", "", "", eur(c["lordo"]), ""]]
+        if c["trattenuta_inps"] or not voci:
+            righe += [["Trattenuta contributi INPS/Cassa Colf a carico lavoratore", num(c["ore_retribuite_inps"]), "",
+                       eur(-c["trattenuta_inps"]), ""]]
+        righe += [["Netto ore", "", "", eur(c["netto_ore"]), ""]]
     righe += [[x["descrizione"], "", "", eur(x["importo"]), _stato(x)] for x in c["non_soggette"]]
     righe += [["NETTO DA CORRISPONDERE", "", "", eur(c["netto"]), ""]]
     el.append(_tab_pdf(righe, [88 * mm, 17 * mm, 22 * mm, 27 * mm, 26 * mm], grassetto_ultime=1))
-    if c["pagamenti"] or c["da_pagare"]:
+    if voci:
+        if c["fonti"] or c["da_pagare"]:
+            el.append(Spacer(1, 4 * mm))
+            pg = [["Pagamento", "Riferimento", "Voce", "Importo"]]
+            for f in c["fonti"]:
+                pg.append([_data_it(f.get("data")) if f.get("tipo") == "pagamento" else "rettifica",
+                           Paragraph(f.get("rif_bonifico") or "", st["Normal"]), Paragraph(f["voce"], st["Normal"]),
+                           eur(f["importo"])])
+            pg.append(["Resta da pagare", "", "", eur(c["da_pagare"])])
+            t = _tab_pdf(pg, [25 * mm, 70 * mm, 55 * mm, 30 * mm], allinea_dx_da=3, grassetto_ultime=1)
+            t.setStyle(TableStyle([("SPAN", (0, -1), (2, -1))]))
+            el.append(t)
+    elif c["pagamenti"] or c["da_pagare"]:
         el.append(Spacer(1, 4 * mm))
         pg = [["Pagamento", "Riferimento", "Voci", "Importo"]]
         descr = {x.get("chiave"): x["descrizione"] for x in c["righe"] + c["non_soggette"]}
@@ -321,17 +368,23 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
         t.setStyle(TableStyle([("SPAN", (0, -1), (2, -1))]))
         el.append(t)
     el.append(Spacer(1, 5 * mm))
-    f = calc.ferie(date(anno, mese, 28))
-    info = [["Situazione a fine mese", ""],
-            ["Ferie residue", f"{num(f['residuo'])} ore"]]
-    if calc.s["mod_tredicesima"]:
-        info.append([f"Tredicesima {anno} maturata", eur(calc.tredicesima(anno, mese))])
-    if calc.s["mod_tfr"]:
-        info.append(["TFR maturato (stima)", eur(calc.tfr(date(anno, mese, 28))["fondo"])])
-    if calc.s["mod_permessi"]:
-        p = calc.permessi(anno)
-        info.append([f"Permessi retribuiti {anno} residui", f"{num(p['residui'])} ore"])
-    info.append(["Pagamento entro il", f"{date.fromisoformat(c['scadenza_pagamento']):%d/%m/%Y}"])
+    solo_13 = voci and c["sottotitolo"] == "Tredicesima"
+    if solo_13:
+        tr = calc.tredicesima_riepilogo(anno)
+        info = [[f"Tredicesima {anno}", ""], ["Mesi di servizio nell'anno", str(sum(1 for m in tr["mesi"] if m["matura"]))],
+                ["Importo dell'anno intero", eur(tr["totale"])]]
+    else:
+        f = calc.ferie(date(anno, mese, 28))
+        info = [["Situazione a fine mese", ""],
+                ["Ferie residue", f"{num(f['residuo'])} ore"]]
+        if calc.s["mod_tredicesima"]:
+            info.append([f"Tredicesima {anno} maturata", eur(calc.tredicesima(anno, mese))])
+        if calc.s["mod_tfr"]:
+            info.append(["TFR maturato (stima)", eur(calc.tfr(date(anno, mese, 28))["fondo"])])
+        if calc.s["mod_permessi"]:
+            p = calc.permessi(anno)
+            info.append([f"Permessi retribuiti {anno} residui", f"{num(p['residui'])} ore"])
+        info.append(["Pagamento entro il", f"{date.fromisoformat(c['scadenza_pagamento']):%d/%m/%Y}"])
     el.append(_tab_pdf(info, [100 * mm, 80 * mm]))
     if c["giorni"]:
         el.append(Spacer(1, 5 * mm))
@@ -342,6 +395,62 @@ def pdf_cedolino(calc, anno, mese) -> bytes:
                         [num(v[k]) if v.get(k) else "" for k in ("lavoro", "ferie", "permesso", "malattia",
                                                                   "non_retribuito")] + [g["festivita"] or ""])
         el.append(_tab_pdf(dett, [24 * mm, 18 * mm, 18 * mm, 20 * mm, 20 * mm, 20 * mm, 60 * mm]))
+    el += [Spacer(1, 6 * mm),
+           KeepTogether(_tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"],
+                                  [_firma(calc) or "\n\n", "\n\n"]], [90 * mm, 90 * mm]))]
+    return _pdf(el)
+
+
+def pdf_anticipo_tfr(calc, eid) -> bytes:
+    a = calc.anticipo_tfr(eid)
+    st = _stili()
+    saldo = a["tipo"] == "tfr_saldo"
+    el = _intest_pdf(calc, ("Liquidazione TFR" if saldo else "Anticipo TFR") + f" – {a['titolo']}", st)
+    righe = [["Descrizione", a["descrizione"]],
+             ["Mese del cedolino", a["titolo"]],
+             ["Importo " + ("liquidato" if saldo else "dell'anticipo"), eur(a["importo"])]]
+    el.append(_tab_pdf(righe, [100 * mm, 80 * mm], grassetto_ultime=1))
+    el.append(Spacer(1, 5 * mm))
+    sit = [[f"Situazione del TFR a fine {a['titolo']}", ""],
+           ["TFR maturato dall'assunzione (quote + rivalutazioni)", eur(a["maturato"])],
+           ["Anticipi già corrisposti in precedenza", eur(-a["precedenti"]) if a["precedenti"] else eur(0)],
+           ["Fondo disponibile prima di questo " + ("pagamento" if saldo else "anticipo"), eur(a["fondo_prima"])]]
+    if not saldo:
+        sit.append([f"Limite dell'anticipo ({a['base_70']})", eur(a["limite_70"])])
+    sit += [["Importo corrisposto ora", eur(-a["importo"])],
+            ["Fondo TFR residuo", eur(a["fondo_dopo"])]]
+    el.append(_tab_pdf(sit, [120 * mm, 60 * mm], grassetto_ultime=1))
+    if a["anticipi_precedenti"]:
+        el.append(Spacer(1, 4 * mm))
+        pr = [["Anticipi precedenti", "Descrizione", "Importo"]]
+        pr += [[x["titolo"], x["descrizione"], eur(x["importo"])] for x in a["anticipi_precedenti"]]
+        el.append(_tab_pdf(pr, [40 * mm, 100 * mm, 40 * mm], allinea_dx_da=2))
+    el.append(Spacer(1, 4 * mm))
+    an = [["Anno", "Retrib. utile", "Quota /13,5", "Rivalutaz.", "Anticipi", "Fondo fine"]]
+    an += [[str(x["anno"]) + (" (parziale)" if x["parziale"] else ""), eur(x["retribuzione_utile"]), eur(x["quota"]),
+            eur(x["rivalutazione"]), eur(x["anticipi"]), eur(x["fondo_fine"])] for x in a["anni"]]
+    el.append(Paragraph("Maturazione anno per anno", st["Heading4"]))
+    el.append(_tab_pdf(an, [30 * mm, 32 * mm, 30 * mm, 28 * mm, 28 * mm, 32 * mm]))
+    if a["pagamenti"]:
+        el.append(Spacer(1, 4 * mm))
+        pg = [["Pagamento", "Riferimento", "Importo"]]
+        pg += [[_data_it(f.get("data")), Paragraph(f.get("rif_bonifico") or "", st["Normal"]), eur(f["importo"])]
+               for f in a["pagamenti"]]
+        pg.append(["Resta da pagare", "", eur(a["residuo"])])
+        t = _tab_pdf(pg, [30 * mm, 115 * mm, 35 * mm], allinea_dx_da=2, grassetto_ultime=1)
+        el.append(t)
+    note = ["Il TFR si calcola dividendo per 13,5 la retribuzione annua (tredicesima compresa) e rivalutando il fondo "
+            "ogni anno dell'1,5% più il 75% dell'inflazione ISTAT (art. 2120 c.c.)."]
+    if not saldo:
+        note.append("CCNL lavoro domestico: l'anticipo può essere chiesto una volta l'anno, nel limite del 70% del TFR maturato.")
+        if a["oltre_limite"]:
+            note.append("Nota: l'importo supera il limite del 70% calcolato dall'app.")
+        if a["altro_quest_anno"]:
+            note.append(f"Nota: nel {a['anno']} era già stato dato un altro anticipo.")
+    note.append("Il datore di lavoro domestico non è sostituto d'imposta: l'importo è corrisposto al lordo, "
+                "senza ritenute fiscali.")
+    el.append(Spacer(1, 4 * mm))
+    el += [Paragraph(n, st["Normal"]) for n in note]
     el += [Spacer(1, 6 * mm),
            KeepTogether(_tab_pdf([["Firma datore di lavoro", "Firma lavoratore per ricevuta"],
                                   [_firma(calc) or "\n\n", "\n\n"]], [90 * mm, 90 * mm]))]

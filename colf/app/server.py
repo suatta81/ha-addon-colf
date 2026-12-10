@@ -330,12 +330,23 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 @app.get("/api/lavoratori/<int:lid>/export/<cosa>.<fmt>")
 def export(lid, cosa, fmt):
     c = calc(lid)
-    a = int(request.args["anno"])
     nome = (c.w.get("cognome") or "colf").replace(" ", "_")
+    if cosa == "anticipo_tfr" and fmt == "pdf":
+        try:
+            pdf = exports.pdf_anticipo_tfr(c, int(request.args["id"]))
+        except KeyError:
+            return jsonify({"errore": "anticipo non trovato"}), 404
+        e = next(x for x in c.extra if x["id"] == int(request.args["id"]))
+        return _file(pdf, f"Anticipo_TFR_{nome}_{e['anno']}-{e['mese']:02d}.pdf", "application/pdf")
+    a = int(request.args["anno"])
     if cosa == "cedolino":
         m = int(request.args["mese"])
         base = f"Cedolino_{nome}_{a}-{m:02d}"
+        voci = [v for v in (request.args.get("voci") or "").split(",") if v]
         if fmt == "pdf":
+            if voci:
+                tipo = "Tredicesima" if all(v.startswith("13A|") for v in voci) else "parziale"
+                return _file(exports.pdf_cedolino(c, a, m, voci), f"{base}_{tipo}.pdf", "application/pdf")
             return _file(exports.pdf_cedolino(c, a, m), base + ".pdf", "application/pdf")
         return _file(exports.xlsx_cedolino(c, a, m), base + ".xlsx", XLSX)
     base = f"Riepilogo_{nome}_{a}"

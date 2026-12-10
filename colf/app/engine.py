@@ -583,7 +583,7 @@ class Calcolo:
         anticipi = []
         for e in sorted(self.extra, key=lambda e: (e["anno"], e["mese"], e["id"])):
             if e["tipo"] in ("tfr_anticipo", "tfr_saldo") and (e["anno"], e["mese"]) <= (fino.year, fino.month):
-                anticipi.append({"anno": e["anno"], "mese": e["mese"], "titolo": f"{MESI[e['mese']]} {e['anno']}",
+                anticipi.append({"id": e["id"], "anno": e["anno"], "mese": e["mese"], "titolo": f"{MESI[e['mese']]} {e['anno']}",
                                  "tipo": e["tipo"], "descrizione": e["descrizione"] or e["tipo"],
                                  "importo": r2(e["importo"] or 0)} | self._stato_extra(e))
         dati = sum(a["importo"] for a in anticipi)
@@ -596,6 +596,35 @@ class Calcolo:
                     "anticipi_da_pagare": r2(sum(a["residuo"] for a in anticipi)),
                     "anticipo_max_70": r2(max(massimo, 0.0)), "base_70": base,
                     "anticipo_gia_quest_anno": bool(quest_anno), "anno": fino.year}
+
+    def anticipo_tfr(self, eid) -> dict:
+        """Dettaglio di un anticipo (o saldo) TFR per la ricevuta: fondo prima e dopo, limite del 70%, pagamenti."""
+        e = next((x for x in self.extra if x["id"] == eid and x["tipo"] in ("tfr_anticipo", "tfr_saldo")), None)
+        if not e:
+            raise KeyError(eid)
+        fino = date(e["anno"], e["mese"], calendar.monthrange(e["anno"], e["mese"])[1])
+        r = self.tfr_riepilogo(fino)
+        prima = [a for a in r["anticipi_lista"] if (a["anno"], a["mese"], a["id"]) < (e["anno"], e["mese"], e["id"])]
+        precedenti = r2(sum(a["importo"] for a in prima))
+        importo = r2(e["importo"] or 0)
+        fondo_prima = r2(r["maturato"] - precedenti)
+        if self.s.get("tfr_anticipo_su_maturato"):
+            limite = 0.7 * r["maturato"] - precedenti
+        else:
+            limite = 0.7 * fondo_prima
+        rif = f"{e['anno']}-{e['mese']:02d}"
+        M = self.allocazione()["mesi"].get(rif) or {"voci": []}
+        v = next((x for x in M["voci"] if x["chiave"] == f"EXT|{eid}"), None)
+        anni = [a for a in r["anni"]]
+        return {"id": eid, "tipo": e["tipo"], "descrizione": e["descrizione"] or ("Anticipo TFR" if e["tipo"] == "tfr_anticipo" else "Saldo TFR"),
+                "anno": e["anno"], "mese": e["mese"], "titolo": f"{MESI[e['mese']]} {e['anno']}", "importo": importo,
+                "maturato": r["maturato"], "anticipi_precedenti": prima, "precedenti": precedenti,
+                "fondo_prima": fondo_prima, "fondo_dopo": r2(fondo_prima - importo),
+                "limite_70": r2(max(limite, 0.0)), "base_70": r["base_70"], "oltre_limite": importo > max(limite, 0.0) + 0.005,
+                "percentuale": r2(importo / fondo_prima * 100) if fondo_prima > 0 else None,
+                "altro_quest_anno": any(a["tipo"] == "tfr_anticipo" and a["anno"] == e["anno"] for a in prima),
+                "pagamenti": (v or {}).get("fonti", []), "pagato": r2((v or {}).get("pagato", 0.0)),
+                "residuo": r2(importo - (v or {}).get("pagato", 0.0)), "anni": anni}
 
     def tredicesima_riepilogo(self, anno) -> dict:
         """Tredicesima di un anno: ratei mese per mese, quanto è stato pagato e quanto resta."""

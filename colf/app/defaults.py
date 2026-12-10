@@ -62,6 +62,7 @@ DEFAULT_SETTINGS = {
     "precompila_calendario": True,        # i giorni dell'orario contrattuale risultano già lavorati
 
     # Firma del datore (immagine caricata in Impostazioni)
+    "pdf_cedolino_scelta": True,          # al download del PDF del cedolino chiede quali voci includere (es. tredicesima a parte)
     "firma_automatica": True,             # apponi la firma nei PDF scaricati (cedolino, riepilogo anno, dichiarazione)
 
     # Notifiche

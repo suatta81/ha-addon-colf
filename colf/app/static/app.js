@@ -277,7 +277,7 @@ async function eliminaFonte(id, totale, data, mese) {
 function rigaVoce(x, ore, tariffa, lordo) {
   const st = STATO[x.stato];
   const sel = x.residuo > 0.004 ? `<input type="checkbox" class="selv" data-k="${esc(x.chiave)}" data-r="${x.residuo}" data-d="${esc(x.descrizione)}" onchange="aggSel()">` : "";
-  const extra = x.id ? ` <button class="b sm del" onclick="eliminaExtra(${x.id})">✕</button>` : "";
+  const extra = x.id ? `${String(x.codice).startsWith("tfr") ? ` <button class="b sm" title="PDF dell'anticipo TFR con il dettaglio" onclick="pdfAnticipo(${x.id})">⬇ PDF</button>` : ""} <button class="b sm del" onclick="eliminaExtra(${x.id})">✕</button>` : "";
   const fonti = x.fonti?.length ? `<div class="small muted">${fontiTesto(x)}</div>` : "";
   return `<tr><td class="chk">${sel}</td><td>${esc(x.descrizione)}${extra}${fonti}</td><td class="n">${ore}</td><td class="n tar">${tariffa}</td>
     <td class="n lor">${lordo}</td><td class="n">${x.netto != null ? eur(x.netto) : ""}</td>
@@ -285,8 +285,9 @@ function rigaVoce(x, ore, tariffa, lordo) {
 }
 async function vCedolino() {
   const c = await get(L(`cedolino?${ym()}`));
+  S.ced = c;
   let h = `<div class="row">${meseNav()}<span class="sp"></span>
-    <button class="b" onclick="scarica(L('export/cedolino.pdf?${ym()}'))">⬇ PDF</button>
+    <button class="b" onclick="pdfCedolino()">⬇ PDF</button>
     <button class="b" onclick="scarica(L('export/cedolino.xlsx?${ym()}'))">⬇ Excel</button></div>`;
   h += `<div class="card"><h3>Prospetto paga – ${esc(c.titolo)}</h3><table class="ced noresp">
     <tr><th class="chk"></th><th>Voce</th><th class="n">Ore</th><th class="n tar">Tariffa</th><th class="n lor">Lordo</th><th class="n">Netto</th><th class="n">Stato</th></tr>`;
@@ -313,6 +314,28 @@ async function vCedolino() {
   }
   return h;
 }
+// PDF del cedolino: tutte le voci o solo alcune (es. la tredicesima pagata a parte dallo stipendio)
+const E13 = (x) => x.codice === "13A" || x.codice === "tredicesima";
+function pdfCedolino() {
+  const c = S.ced, voci = [...c.righe, ...c.non_soggette].filter((x) => Math.abs(x.importo) > 0.004);
+  if (!S.set.pdf_cedolino_scelta || voci.length < 2) return scarica(L(`export/cedolino.pdf?${ym()}`));
+  const ha13 = voci.some(E13);
+  dialogo(`<h3>PDF del cedolino di ${esc(c.titolo)}</h3>
+    <p class="small muted">Scegli le voci da mettere nel PDF: i totali, le trattenute e i pagamenti vengono ricalcolati solo su quelle.</p>
+    ${ha13 ? `<div class="row"><button type="button" class="b sm" onclick="selPdf('solo13')">Solo tredicesima</button><button type="button" class="b sm" onclick="selPdf('no13')">Stipendio senza tredicesima</button><button type="button" class="b sm" onclick="selPdf('tutte')">Tutto</button></div>` : ""}
+    <div class="form">${voci.map((x) => `<label class="sw"><input type="checkbox" name="voce" value="${esc(x.chiave)}" data-13="${E13(x) ? 1 : ""}" checked><span>${esc(x.descrizione)} <span class="muted small">${eur(x.netto ?? x.importo)}</span></span></label>`).join("")}</div>`,
+    async () => {
+      const scelte = [...document.querySelectorAll('#dlg-form input[name=voce]')], sel = scelte.filter((x) => x.checked).map((x) => x.value);
+      if (!sel.length) { toast("Scegli almeno una voce"); throw new Error("vuoto"); }
+      scarica(L(`export/cedolino.pdf?${ym()}` + (sel.length < scelte.length ? "&voci=" + encodeURIComponent(sel.join(",")) : "")));
+    });
+  document.querySelectorAll("#dlg-form input").forEach((x) => x.disabled = false);
+  const ok = document.querySelector('#dlg-form button[value=ok]'); if (ok) ok.textContent = "⬇ Scarica PDF";
+}
+function selPdf(modo) {
+  document.querySelectorAll('#dlg-form input[name=voce]').forEach((x) => x.checked = modo === "tutte" || (modo === "solo13") === !!x.dataset["13"]);
+}
+function pdfAnticipo(id) { scarica(L(`export/anticipo_tfr.pdf?id=${id}`)); }
 function selezionate() { return [...document.querySelectorAll(".selv:checked")]; }
 function aggSel() {
   const s = selezionate(), tot = s.reduce((a, el) => a + +el.dataset.r, 0), b = $("#btn-sel");
@@ -341,7 +364,7 @@ async function vAnno() {
   let h = `<div class="row"><button class="b" onclick="S.anno--;render()">‹</button><b style="min-width:60px;text-align:center">${S.anno}</b><button class="b" onclick="S.anno++;render()">›</button>${S.anno !== new Date(S.meta.oggi + "T12:00").getFullYear() ? `<button class="b" onclick="vaiOggi()">Anno corrente</button>` : ""}<span class="sp"></span>
     <button class="b" onclick="scarica(L('export/anno.pdf?anno=${S.anno}'))">⬇ PDF riepilogo</button>
     <button class="b" onclick="scarica(L('export/anno.xlsx?anno=${S.anno}'))">⬇ Excel completo</button></div>`;
-  h += `<div class="card"><h3>Mesi</h3><table><tr><th>Mese</th><th class="n">Ore</th><th class="n">Lordo</th><th class="n">Trattenute</th><th class="n">13ª / extra</th><th class="n">Netto</th><th class="n">Pagato</th><th class="n">Da pagare</th></tr>`;
+  h += `<div class="card"><h3>Mesi</h3><table><tr><th>Mese</th><th class="n">Ore</th><th class="n">Lordo</th><th class="n">Trattenute</th><th class="n">13ª / extra</th><th class="n">Netto</th><th class="n">Pagato</th><th class="n">Da pagare</th><th></th></tr>`;
   h += a.mesi.map((m) => `<tr><td><a href="#" onclick="apriCedolino('${S.anno}-${String(m.mese).padStart(2, "0")}');return false">${esc(m.titolo)}</a></td><td class="n">${num(m.ore_lavorate)}</td><td class="n">${eur(m.lordo)}</td><td class="n">${eur(m.trattenuta_inps)}</td><td class="n">${eur(m.non_soggette)}</td><td class="n">${eur(m.netto)}</td><td class="n">${eur(m.pagato)}</td><td class="n">${eur(m.da_pagare)}</td></tr>`).join("");
   const t = a.totali;
   h += `<tr class="tot"><td>Totale</td><td class="n">${num(t.ore_lavorate)}</td><td class="n">${eur(t.lordo)}</td><td class="n">${eur(t.trattenuta_inps)}</td><td class="n">${eur(t.non_soggette)}</td><td class="n">${eur(t.netto)}</td><td class="n">${eur(t.pagato)}</td><td class="n">${eur(t.da_pagare)}</td></tr></table></div>`;
@@ -404,8 +427,8 @@ async function vLavoratore() {
       : kpi("Anticipabile ora", eur(t.anticipo_max_70), t.base_70, "ok");
     h += `</div>`;
     if (t.anticipi_lista.length) {
-      h += `<table><tr><th>Cedolino</th><th>Voce</th><th class="n">Importo</th><th class="n">Pagato</th><th class="n">Da pagare</th></tr>`;
-      h += t.anticipi_lista.map((a) => `<tr><td><a href="#" onclick="apriCedolino('${a.anno}-${String(a.mese).padStart(2, "0")}');return false">${esc(a.titolo)}</a></td><td>${esc(a.descrizione)}</td><td class="n">${eur(a.importo)}</td><td class="n">${eur(a.pagato)}</td><td class="n">${a.residuo > 0.004 ? `<b>${eur(a.residuo)}</b>` : eur(0)}</td></tr>`).join("") + `</table>`;
+      h += `<table><tr><th>Cedolino</th><th>Voce</th><th class="n">Importo</th><th class="n">Pagato</th><th class="n">Da pagare</th><th></th></tr>`;
+      h += t.anticipi_lista.map((a) => `<tr><td><a href="#" onclick="apriCedolino('${a.anno}-${String(a.mese).padStart(2, "0")}');return false">${esc(a.titolo)}</a></td><td>${esc(a.descrizione)}</td><td class="n">${eur(a.importo)}</td><td class="n">${eur(a.pagato)}</td><td class="n">${a.residuo > 0.004 ? `<b>${eur(a.residuo)}</b>` : eur(0)}</td><td><button class="b sm" title="PDF con il dettaglio" onclick="pdfAnticipo(${a.id})">⬇ PDF</button></td></tr>`).join("") + `</table>`;
     }
     h += `<p class="small muted">Gli anticipi si inseriscono nel cedolino del mese con "Aggiungi voce" → Anticipo TFR. Il CCNL permette un anticipo all'anno, fino al 70% di quanto maturato. Dettaglio anno per anno in Anno e nel report TFR.</p></div>`;
   }
@@ -556,6 +579,7 @@ async function vImpostazioni() {
     ${ha_firma ? `<div class="firma-prev"><img src="api/firma?t=${Date.now()}" alt="Firma"></div>` : `<p class="small muted">Nessuna firma caricata.</p>`}
     <div class="row" style="margin-top:8px"><label class="b">⬆ ${ha_firma ? "Sostituisci" : "Carica"} firma (PNG o JPG)<input type="file" accept="image/png,image/jpeg" hidden onchange="caricaFirma(this.files[0])"></label>
     ${ha_firma ? `<button class="b del" onclick="eliminaFirma()">Rimuovi</button>` : ""}</div>
+    ${sw(["pdf_cedolino_scelta", "PDF del cedolino: scegli le voci", "Al download chiede quali voci includere, per esempio la tredicesima in un PDF separato dallo stipendio. Se spento scarica sempre il cedolino completo."])}
     ${sw(["firma_automatica", "Apponi la firma in automatico", "Nei PDF scaricati: cedolino (firma datore), riepilogo annuale e dichiarazione dei compensi. La firma della lavoratrice resta da apporre a mano."])}
     <p class="small muted">Meglio un'immagine su sfondo bianco o trasparente, ritagliata attorno alla firma. Massimo 1,5 MB.</p></div>`;
   h += `<div class="card"><h3>Backup</h3><div class="row"><button class="b" onclick="scarica('backup')">⬇ Scarica backup (JSON)</button>

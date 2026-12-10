@@ -411,3 +411,25 @@ def test_firma_nei_pdf(store):
     assert b"/Subtype /Image" in exports.pdf_report(c, r)
     store.save_settings({"firma_automatica": False})
     assert b"/Subtype /Image" not in exports.pdf_cedolino(calc(store), 2026, 11)
+
+
+def test_pdf_cedolino_solo_tredicesima_e_anticipo_tfr(store):
+    import exports
+    c = calc(store)
+    ced = c.cedolino(2025, 12)
+    ch13 = [x["chiave"] for x in ced["non_soggette"] if x["codice"] == "13A"]
+    altre = [x["chiave"] for x in ced["righe"]]
+    assert ch13 and altre
+    solo = exports._filtra_cedolino(ced, ch13)
+    assert solo["sottotitolo"] == "Tredicesima" and not solo["righe"] and solo["trattenuta_inps"] == 0
+    assert solo["netto"] == pytest.approx(c.tredicesima(2025))
+    stip = exports._filtra_cedolino(ced, altre)
+    assert stip["sottotitolo"] == "Stipendio"
+    assert stip["netto"] == pytest.approx(ced["netto"] - c.tredicesima(2025), abs=0.01)
+    assert exports.pdf_cedolino(c, 2025, 12, ch13)[:4] == b"%PDF"
+    eid = store.insert("extra", {"lavoratore_id": store.lid, "anno": 2026, "mese": 3, "tipo": "tfr_anticipo",
+                                 "importo": 100, "descrizione": "Anticipo TFR"})
+    a = calc(store).anticipo_tfr(eid)
+    assert a["precedenti"] == 0 and a["fondo_dopo"] == pytest.approx(a["fondo_prima"] - 100)
+    assert a["limite_70"] == pytest.approx(a["fondo_prima"] * 0.7, abs=0.01)
+    assert exports.pdf_anticipo_tfr(calc(store), eid)[:4] == b"%PDF"
